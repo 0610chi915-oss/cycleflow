@@ -1,0 +1,457 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog } from './types';
+import { PHASES } from './constants';
+import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
+import { cn } from './lib/utils';
+
+export default function App() {
+  const [cycleData, setCycleData] = useState<CycleData | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [calendarStatus, setCalendarStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  
+  // Logs
+  const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
+  const [moodLogs, setMoodLogs] = useState<MoodLog[]>([]);
+  const [supplementLogs, setSupplementLogs] = useState<SupplementLog[]>([]);
+  
+  // Alerts
+  const [activeAlert, setActiveAlert] = useState<{title: string, message: string} | null>(null);
+
+  useEffect(() => {
+    // Load data from local storage
+    const storedCycle = localStorage.getItem('cycleData');
+    if (storedCycle) {
+      setCycleData(JSON.parse(storedCycle));
+    } else {
+      setShowSettings(true);
+    }
+    
+    const storedWeights = localStorage.getItem('weightLogs');
+    if (storedWeights) setWeightLogs(JSON.parse(storedWeights));
+    
+    const storedMoods = localStorage.getItem('moodLogs');
+    if (storedMoods) setMoodLogs(JSON.parse(storedMoods));
+    
+    const storedSupplements = localStorage.getItem('supplementLogs');
+    if (storedSupplements) setSupplementLogs(JSON.parse(storedSupplements));
+  }, []);
+
+  const saveCycleData = (data: CycleData) => {
+    setCycleData(data);
+    localStorage.setItem('cycleData', JSON.stringify(data));
+    setShowSettings(false);
+  };
+
+  if (!cycleData && !showSettings) return null;
+
+  const today = new Date();
+  const todayStr = formatDate(today);
+  const cycleDay = cycleData ? getCycleDay(cycleData.startDate) : 1;
+  const currentPhaseKey = cycleData ? getCurrentPhase(cycleDay, cycleData.cycleLength) : 'Menstrual';
+  const currentPhase = PHASES[currentPhaseKey];
+  const cycleId = cycleData ? getCycleId(cycleData.startDate) : 'cycle_0';
+
+  // --- Handlers ---
+
+  const handleLogWeight = (weight: number) => {
+    const newLog: WeightLog = {
+      id: Date.now().toString(),
+      date: todayStr,
+      weight,
+      phase: currentPhaseKey
+    };
+    const newLogs = [...weightLogs.filter(l => l.date !== todayStr), newLog];
+    setWeightLogs(newLogs);
+    localStorage.setItem('weightLogs', JSON.stringify(newLogs));
+
+    // Hard Requirement: Luteal phase weight alert
+    if (currentPhaseKey === 'Luteal') {
+      setActiveAlert({
+        title: '体重波动提醒',
+        message: '当前处于黄体期，受孕激素影响，体内水分滞留增加 1-2kg 属于正常生理现象，并非脂肪增加，请保持心态平和。'
+      });
+    }
+  };
+
+  const handleLogMood = (mood: MoodLog['mood']) => {
+    const newLog: MoodLog = {
+      id: Date.now().toString(),
+      date: todayStr,
+      mood,
+      phase: currentPhaseKey,
+      cycleId
+    };
+    const newLogs = [...moodLogs.filter(l => l.date !== todayStr), newLog];
+    setMoodLogs(newLogs);
+    localStorage.setItem('moodLogs', JSON.stringify(newLogs));
+
+    // Logic: Check for 3 consecutive luteal phases with low mood
+    checkPMSWarning(newLogs);
+  };
+
+  const checkPMSWarning = (logs: MoodLog[]) => {
+    // Group luteal mood logs by cycleId
+    const lutealLogs = logs.filter(l => l.phase === 'Luteal' && (l.mood === 'low' || l.mood === 'bad'));
+    const cyclesWithLowMood = new Set(lutealLogs.map(l => l.cycleId));
+    
+    if (cyclesWithLowMood.size >= 3) {
+      setActiveAlert({
+        title: '情绪周期洞察',
+        message: '你在连续三个黄体后期易出现经前综合征（PMS）情绪低落，建议减少咖啡因摄入，增加镁元素的补充。'
+      });
+    }
+  };
+
+  const handleToggleSupplement = (supplement: string, checked: boolean) => {
+    const existing = supplementLogs.find(l => l.date === todayStr && l.supplement === supplement);
+    let newLogs;
+    if (existing) {
+      newLogs = supplementLogs.map(l => l.id === existing.id ? { ...l, checked } : l);
+    } else {
+      newLogs = [...supplementLogs, { id: Date.now().toString(), date: todayStr, supplement, checked }];
+    }
+    setSupplementLogs(newLogs);
+    localStorage.setItem('supplementLogs', JSON.stringify(newLogs));
+  };
+
+  const handleWriteToCalendar = async () => {
+    if (!cycleData) return;
+    setCalendarStatus('loading');
+    try {
+      const res = await fetch('/api/calendar/today-advice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phaseName: currentPhase.name,
+          cycleDay,
+          advice: currentPhase.task,
+          shortAdvice: currentPhase.shortAdvice,
+        }),
+      });
+      const data = await res.json();
+      setCalendarStatus(data.ok ? 'success' : 'error');
+    } catch {
+      setCalendarStatus('error');
+    }
+    setTimeout(() => setCalendarStatus('idle'), 3000);
+  };
+
+  return (
+    <div className="min-h-screen pb-20">
+      {/* Header */}
+      <header className="pt-12 pb-6 px-6 sticky top-0 bg-[#fcfcf9]/80 backdrop-blur-md z-10 border-b border-black/5">
+        <div className="flex justify-between items-center mb-4">
+          <h1 className="text-3xl font-serif font-medium tracking-tight">CycleFlow</h1>
+          <button onClick={() => setShowSettings(true)} className="p-2 rounded-full hover:bg-black/5 transition-colors">
+            <Settings className="w-5 h-5 text-gray-600" />
+          </button>
+        </div>
+        
+        {cycleData && (
+          <div className={cn("p-5 rounded-2xl border transition-colors duration-500", currentPhase.bg, currentPhase.border)}>
+            <div className="flex justify-between items-end">
+              <div>
+                <p className="text-sm font-medium uppercase tracking-wider opacity-70 mb-1">{currentPhase.enName}</p>
+                <h2 className={cn("text-2xl font-serif font-semibold", currentPhase.color)}>{currentPhase.name}</h2>
+                <p className="text-sm mt-1 opacity-80">{currentPhase.description}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs uppercase tracking-widest opacity-60 mb-1">Day</p>
+                <p className={cn("text-4xl font-serif font-light leading-none", currentPhase.color)}>{cycleDay}</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
+        {cycleData && (
+          <>
+            {/* Module A: Task Pilot */}
+            <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot">
+              <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
+              <button
+                onClick={handleWriteToCalendar}
+                disabled={calendarStatus === 'loading'}
+                className={cn(
+                  "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
+                  calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
+                  calendarStatus === 'error' && "bg-red-100 text-red-700",
+                  (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
+                  calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
+                )}
+              >
+                <CalendarPlus className="w-4 h-4" />
+                {calendarStatus === 'loading' && '写入中…'}
+                {calendarStatus === 'success' && '已写入飞书日历'}
+                {calendarStatus === 'error' && '写入失败，请重试'}
+                {calendarStatus === 'idle' && '写入今日飞书日历'}
+              </button>
+            </ModuleCard>
+
+            {/* Module B: Cycle Dieting */}
+            <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting">
+              <p className="text-sm leading-relaxed text-gray-700">{currentPhase.diet}</p>
+            </ModuleCard>
+
+            {/* Module C: Adaptive Workout */}
+            <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
+              <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.workout}</p>
+              <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
+                <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录</p>
+                <WeightInput 
+                  currentWeight={weightLogs.find(l => l.date === todayStr)?.weight} 
+                  onSave={handleLogWeight} 
+                />
+              </div>
+            </ModuleCard>
+
+            {/* Module D: Supplement Stack */}
+            <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack">
+              <div className="space-y-2">
+                {currentPhase.supplements.map((sup, idx) => {
+                  const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup)?.checked || false;
+                  return (
+                    <label key={idx} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
+                      <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
+                        {isChecked && <Check className="w-3 h-3 text-white" />}
+                      </div>
+                      <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup}</span>
+                      <input 
+                        type="checkbox" 
+                        className="hidden" 
+                        checked={isChecked}
+                        onChange={(e) => handleToggleSupplement(sup, e.target.checked)}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </ModuleCard>
+
+            {/* Module E: Emotional Weather */}
+            <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather">
+              <MoodSelector 
+                currentMood={moodLogs.find(l => l.date === todayStr)?.mood}
+                onSelect={handleLogMood}
+              />
+              
+              {/* Dev tool to simulate PMS warning */}
+              <button 
+                onClick={() => {
+                  const fakeLogs: MoodLog[] = [
+                    { id: '1', date: '2023-01-20', mood: 'low', phase: 'Luteal', cycleId: 'cycle_1' },
+                    { id: '2', date: '2023-02-18', mood: 'bad', phase: 'Luteal', cycleId: 'cycle_2' },
+                    { id: '3', date: '2023-03-19', mood: 'low', phase: 'Luteal', cycleId: 'cycle_3' },
+                  ];
+                  checkPMSWarning(fakeLogs);
+                }}
+                className="mt-4 text-xs text-gray-400 underline"
+              >
+                模拟连续三周期黄体期低落 (测试报告)
+              </button>
+            </ModuleCard>
+          </>
+        )}
+      </main>
+
+      {/* Settings Modal */}
+      <AnimatePresence>
+        {showSettings && (
+          <SettingsModal 
+            onClose={() => cycleData && setShowSettings(false)} 
+            onSave={saveCycleData}
+            initialData={cycleData}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Alert Modal */}
+      <AnimatePresence>
+        {activeAlert && (
+          <AlertModal 
+            title={activeAlert.title} 
+            message={activeAlert.message} 
+            onClose={() => setActiveAlert(null)} 
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// --- Subcomponents ---
+
+function ModuleCard({ title, subtitle, icon, children }: { title: string, subtitle: string, icon: React.ReactNode, children: React.ReactNode }) {
+  return (
+    <motion.section 
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="relative"
+    >
+      <div className="flex items-center mb-3">
+        <div className="w-8 h-8 rounded-full bg-[#5A5A40] text-white flex items-center justify-center mr-3">
+          {icon}
+        </div>
+        <div>
+          <h3 className="font-serif text-lg font-medium leading-none">{title}</h3>
+          <p className="text-xs text-gray-400 uppercase tracking-wider mt-1">{subtitle}</p>
+        </div>
+      </div>
+      <div className="pl-11">
+        {children}
+      </div>
+    </motion.section>
+  );
+}
+
+function WeightInput({ currentWeight, onSave }: { currentWeight?: number, onSave: (w: number) => void }) {
+  const [val, setVal] = useState(currentWeight ? currentWeight.toString() : '');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parseFloat(val);
+    if (!isNaN(num)) {
+      onSave(num);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="flex items-center gap-2">
+      <input 
+        type="number" 
+        step="0.1"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        placeholder="例如 52.5"
+        className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+      />
+      <span className="text-sm text-gray-500">kg</span>
+      <button type="submit" className="bg-[#5A5A40] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#4a4a35] transition-colors">
+        记录
+      </button>
+    </form>
+  );
+}
+
+function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelect: (m: MoodLog['mood']) => void }) {
+  const moods: { value: MoodLog['mood'], emoji: string, label: string }[] = [
+    { value: 'great', emoji: '✨', label: '极佳' },
+    { value: 'good', emoji: '😊', label: '良好' },
+    { value: 'neutral', emoji: '😐', label: '平稳' },
+    { value: 'low', emoji: '☁️', label: '低落' },
+    { value: 'bad', emoji: '🌧️', label: '糟糕' },
+  ];
+
+  return (
+    <div className="grid grid-cols-5 gap-2">
+      {moods.map(m => (
+        <button
+          key={m.value}
+          onClick={() => onSelect(m.value)}
+          className={cn(
+            "flex flex-col items-center justify-center p-3 rounded-xl border transition-all",
+            currentMood === m.value 
+              ? "bg-[#5A5A40] border-[#5A5A40] text-white shadow-md scale-105" 
+              : "bg-white border-black/5 text-gray-600 hover:bg-gray-50"
+          )}
+        >
+          <span className="text-xl mb-1">{m.emoji}</span>
+          <span className={cn("text-[10px]", currentMood === m.value ? "text-white/90" : "text-gray-400")}>{m.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void, initialData: CycleData | null }) {
+  const [startDate, setStartDate] = useState(initialData?.startDate || formatDate(new Date()));
+  const [cycleLength, setCycleLength] = useState(initialData?.cycleLength?.toString() || '28');
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
+      <motion.div 
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+      >
+        <div className="flex justify-between items-center mb-6">
+          <h2 className="text-2xl font-serif font-medium">设置周期</h2>
+          {initialData && (
+            <button onClick={onClose} className="p-2 bg-gray-100 rounded-full">
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-5">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
+            <input 
+              type="date" 
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+            />
+          </div>
+          
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
+            <input 
+              type="number" 
+              value={cycleLength}
+              onChange={(e) => setCycleLength(e.target.value)}
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+            />
+          </div>
+
+          <button 
+            onClick={() => onSave({ startDate, cycleLength: parseInt(cycleLength) || 28 })}
+            className="w-full bg-[#5A5A40] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#4a4a35] transition-colors"
+          >
+            保存设置
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function AlertModal({ title, message, onClose }: { title: string, message: string, onClose: () => void }) {
+  return (
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+    >
+      <motion.div 
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center"
+      >
+        <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <h3 className="text-xl font-serif font-medium mb-2">{title}</h3>
+        <p className="text-sm text-gray-600 leading-relaxed mb-6">{message}</p>
+        <button 
+          onClick={onClose}
+          className="w-full bg-gray-100 text-gray-800 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+        >
+          我知道了
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
