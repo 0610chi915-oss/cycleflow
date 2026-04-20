@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog } from './types';
-import { PHASES } from './constants';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal } from './types';
+import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
 
@@ -52,6 +52,50 @@ export default function App() {
   const currentPhaseKey = cycleData ? getCurrentPhase(cycleDay, cycleData.cycleLength) : 'Menstrual';
   const currentPhase = PHASES[currentPhaseKey];
   const cycleId = cycleData ? getCycleId(cycleData.startDate) : 'cycle_0';
+  const profile = cycleData?.profile;
+  const specialCondition = profile?.specialCondition || 'none';
+  const fitnessGoal = profile?.fitnessGoal || 'maintain';
+  const age = profile?.age;
+
+  // Resolve workout/diet: special condition overrides base phase
+  const activeWorkout = specialCondition !== 'none'
+    ? SPECIAL_CONDITIONS[specialCondition].workoutOverride[currentPhaseKey]
+    : currentPhase.workout;
+  const activeDiet = specialCondition !== 'none'
+    ? SPECIAL_CONDITIONS[specialCondition].dietOverride[currentPhaseKey]
+    : currentPhase.diet;
+
+  // Dynamic supplement list: user's inventory × current phase × improvement goals
+  const computedSupplements = (() => {
+    const userOwned = profile?.mySupplements || [];
+    const userGoals = profile?.improvementGoals || [];
+    if (userOwned.length === 0) return currentPhase.supplements; // fallback to defaults
+
+    return Object.entries(SUPPLEMENT_DATABASE)
+      .filter(([key, sup]) => {
+        const owned = userOwned.includes(key);
+        const phaseMatch = sup.phases.includes(currentPhaseKey);
+        const goalMatch = userGoals.length === 0 || userGoals.some(g => sup.improvements.includes(g));
+        const conditionMatch = sup.conditions.includes('all') || sup.conditions.includes(specialCondition);
+        return owned && phaseMatch && goalMatch && conditionMatch;
+      })
+      .map(([, sup]) => sup.name);
+  })();
+
+  // Age-adjusted workout note
+  const ageWorkoutNote = (() => {
+    if (!age) return null;
+    if (age >= 40) return '40岁后骨密度保护更重要，建议加入跳跃/增强式训练，每周力量训练不少于3次。';
+    if (age <= 20) return '骨密度建立关键期，确保充足钙质和维生素D摄入。';
+    return null;
+  })();
+
+  // Fitness goal note for workout module
+  const fitnessGoalNote = (() => {
+    if (fitnessGoal === 'lose_fat') return '减脂目标：训练前补充15g蛋白质+30g碳水，训练后45分钟内补充35g蛋白质。';
+    if (fitnessGoal === 'build_muscle') return '增肌目标：肌酸3-5g/天，训练后45分钟内补充35g蛋白质。';
+    return null;
+  })();
 
   // --- Handlers ---
 
@@ -66,12 +110,51 @@ export default function App() {
     setWeightLogs(newLogs);
     localStorage.setItem('weightLogs', JSON.stringify(newLogs));
 
-    // Hard Requirement: Luteal phase weight alert
+    // Check weight fluctuation in Luteal phase
     if (currentPhaseKey === 'Luteal') {
-      setActiveAlert({
-        title: '体重波动提醒',
-        message: '当前处于黄体期，受孕激素影响，体内水分滞留增加 1-2kg 属于正常生理现象，并非脂肪增加，请保持心态平和。'
-      });
+      const recentLogs = weightLogs
+        .filter(l => l.phase !== 'Luteal')
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        .slice(0, 3);
+
+      if (recentLogs.length > 0) {
+        const avgPreviousWeight = recentLogs.reduce((sum, l) => sum + l.weight, 0) / recentLogs.length;
+        const diff = weight - avgPreviousWeight;
+
+        if (diff > 0 && diff <= 2) {
+          setActiveAlert({
+            title: '体重波动提醒',
+            message: '黄体期孕激素让身体多储存水分，1-2kg 的波动是正常的生理现象，不是脂肪增加。等月经来临后会自然恢复。'
+          });
+        } else if (diff > 2) {
+          setActiveAlert({
+            title: '体重变化提醒',
+            message: `体重波动超过 2kg。黄体期通常波动在 1-2kg 内。如果持续增加或伴有其他不适，建议咨询医生了解是否需要调整饮食或运动计划。`
+          });
+        }
+      } else {
+        setActiveAlert({
+          title: '体重波动提醒',
+          message: '黄体期孕激素让身体多储存水分，1-2kg 的波动是正常的生理现象，不是脂肪增加。等月经来临后会自然恢复。'
+        });
+      }
+    }
+
+    // Fitness goal specific feedback
+    if (fitnessGoal === 'lose_fat' && currentPhaseKey === 'Follicular') {
+      const recentLogs = weightLogs
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        .slice(0, 5);
+
+      if (recentLogs.length >= 3) {
+        const trend = recentLogs[0].weight - recentLogs[recentLogs.length - 1].weight;
+        if (trend < 0) {
+          setActiveAlert({
+            title: '减脂进展',
+            message: '卵泡期代谢较高，是减脂的好时机。记得训练前补充15g蛋白质+30g碳水，训练后45分钟内补充35g蛋白质。'
+          });
+        }
+      }
     }
   };
 
@@ -95,7 +178,7 @@ export default function App() {
     // Group luteal mood logs by cycleId
     const lutealLogs = logs.filter(l => l.phase === 'Luteal' && (l.mood === 'low' || l.mood === 'bad'));
     const cyclesWithLowMood = new Set(lutealLogs.map(l => l.cycleId));
-    
+
     if (cyclesWithLowMood.size >= 3) {
       setActiveAlert({
         title: '情绪周期洞察',
@@ -193,53 +276,83 @@ export default function App() {
 
             {/* Module B: Cycle Dieting */}
             <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting">
-              <p className="text-sm leading-relaxed text-gray-700">{currentPhase.diet}</p>
+              <p className="text-sm leading-relaxed text-gray-700">{activeDiet}</p>
+              {specialCondition !== 'none' && (
+                <p className="text-xs text-indigo-600 mt-2 bg-indigo-50 rounded-lg px-3 py-2">
+                  {SPECIAL_CONDITIONS[specialCondition].name} 专属建议
+                </p>
+              )}
             </ModuleCard>
 
             {/* Module C: Adaptive Workout */}
             <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
-              <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.workout}</p>
+              <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
+              {specialCondition !== 'none' && (
+                <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
+                  {SPECIAL_CONDITIONS[specialCondition].notes}
+                </p>
+              )}
+              {ageWorkoutNote && (
+                <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
+              )}
+              {fitnessGoalNote && (
+                <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
+              )}
               <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
-                <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录</p>
-                <WeightInput 
-                  currentWeight={weightLogs.find(l => l.date === todayStr)?.weight} 
-                  onSave={handleLogWeight} 
+                <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
+                <WeightInput
+                  currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
+                  onSave={handleLogWeight}
+                  phase={currentPhaseKey}
+                  fitnessGoal={fitnessGoal}
                 />
               </div>
             </ModuleCard>
 
             {/* Module D: Supplement Stack */}
             <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack">
-              <div className="space-y-2">
-                {currentPhase.supplements.map((sup, idx) => {
-                  const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup)?.checked || false;
-                  return (
-                    <label key={idx} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
-                      <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
-                        {isChecked && <Check className="w-3 h-3 text-white" />}
-                      </div>
-                      <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup}</span>
-                      <input 
-                        type="checkbox" 
-                        className="hidden" 
-                        checked={isChecked}
-                        onChange={(e) => handleToggleSupplement(sup, e.target.checked)}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
+              {computedSupplements.length === 0 ? (
+                <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
+              ) : (
+                <div className="space-y-2">
+                  {computedSupplements.map((sup, idx) => {
+                    const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup)?.checked || false;
+                    return (
+                      <label key={idx} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
+                        <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
+                          {isChecked && <Check className="w-3 h-3 text-white" />}
+                        </div>
+                        <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup}</span>
+                        <input
+                          type="checkbox"
+                          className="hidden"
+                          checked={isChecked}
+                          onChange={(e) => handleToggleSupplement(sup, e.target.checked)}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </ModuleCard>
 
             {/* Module E: Emotional Weather */}
             <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather">
-              <MoodSelector 
+              <MoodSelector
                 currentMood={moodLogs.find(l => l.date === todayStr)?.mood}
                 onSelect={handleLogMood}
               />
-              
+
+              {/* Mood Insight Display */}
+              {moodLogs.find(l => l.date === todayStr)?.mood && (
+                <MoodInsight
+                  mood={moodLogs.find(l => l.date === todayStr)!.mood}
+                  phase={currentPhaseKey}
+                />
+              )}
+
               {/* Dev tool to simulate PMS warning */}
-              <button 
+              <button
                 onClick={() => {
                   const fakeLogs: MoodLog[] = [
                     { id: '1', date: '2023-01-20', mood: 'low', phase: 'Luteal', cycleId: 'cycle_1' },
@@ -307,32 +420,62 @@ function ModuleCard({ title, subtitle, icon, children }: { title: string, subtit
   );
 }
 
-function WeightInput({ currentWeight, onSave }: { currentWeight?: number, onSave: (w: number) => void }) {
+function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWeight?: number, onSave: (w: number) => void, phase: PhaseKey, fitnessGoal: FitnessGoal }) {
   const [val, setVal] = useState(currentWeight ? currentWeight.toString() : '');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const num = parseFloat(val);
-    if (!isNaN(num)) {
+    if (!isNaN(num) && num > 0) {
       onSave(num);
+      setVal(''); // Clear after save for optional re-entry
     }
   };
 
+  const getWeightNote = () => {
+    if (!currentWeight) {
+      return '体重记录是可选的，仅用于帮助你了解周期波动规律。';
+    }
+
+    if (phase === 'Luteal') {
+      return '黄体期体重波动 1-2kg 是正常的，主要是水分储留，不是脂肪增加。';
+    }
+    if (fitnessGoal === 'lose_fat' && phase === 'Follicular') {
+      return '卵泡期代谢较高，是减脂的好时机。记得训练前后补充蛋白质。';
+    }
+    if (fitnessGoal === 'build_muscle' && (phase === 'Follicular' || phase === 'Ovulatory')) {
+      return '雌激素上升期，肌肉合成效率更高，适合力量训练。';
+    }
+    if (phase === 'Menstrual') {
+      return '月经期身体在修复，体重可能略有下降，这是正常的。';
+    }
+    return null;
+  };
+
   return (
-    <form onSubmit={handleSubmit} className="flex items-center gap-2">
-      <input 
-        type="number" 
-        step="0.1"
-        value={val}
-        onChange={(e) => setVal(e.target.value)}
-        placeholder="例如 52.5"
-        className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
-      />
-      <span className="text-sm text-gray-500">kg</span>
-      <button type="submit" className="bg-[#5A5A40] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#4a4a35] transition-colors">
-        记录
-      </button>
-    </form>
+    <div>
+      <form onSubmit={handleSubmit} className="flex items-center gap-2 mb-2">
+        <input
+          type="number"
+          step="0.1"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          placeholder={currentWeight ? currentWeight.toString() : "可选，例如 52.5"}
+          className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+        />
+        <span className="text-sm text-gray-500">kg</span>
+        <button type="submit" className="bg-[#5A5A40] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#4a4a35] transition-colors">
+          {currentWeight ? '更新' : '记录'}
+        </button>
+      </form>
+      {currentWeight && (
+        <p className="text-xs text-gray-500 mb-2">今日已记录: {currentWeight} kg</p>
+      )}
+      {getWeightNote() && (
+        <p className="text-xs text-gray-600 italic bg-gray-50 rounded-lg px-3 py-2">{getWeightNote()}</p>
+      )}
+      <p className="text-xs text-gray-400 mt-2">数据仅存储在本地，不会上传或分享</p>
+    </div>
   );
 }
 
@@ -366,26 +509,96 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
   );
 }
 
+function MoodInsight({ mood, phase }: { mood: MoodLog['mood'], phase: PhaseKey }) {
+  const insight = PHASES[phase].moodInsights[mood];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="mt-4 bg-white rounded-2xl border border-black/5 shadow-sm p-5 space-y-4"
+    >
+      <div>
+        <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">为什么会这样</p>
+        <p className="text-sm text-gray-700 leading-relaxed mb-2">{insight.reason}</p>
+        <p className="text-sm text-gray-600 italic leading-relaxed">{insight.metaphor}</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+          <p className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-1.5">适合做</p>
+          <p className="text-xs text-emerald-800 leading-relaxed">{insight.suitable}</p>
+        </div>
+        <div className="bg-rose-50 rounded-xl p-3 border border-rose-100">
+          <p className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-1.5">不适合做</p>
+          <p className="text-xs text-rose-800 leading-relaxed">{insight.avoid}</p>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
 function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void, initialData: CycleData | null }) {
   const [startDate, setStartDate] = useState(initialData?.startDate || formatDate(new Date()));
   const [cycleLength, setCycleLength] = useState(initialData?.cycleLength?.toString() || '28');
+  const [age, setAge] = useState(initialData?.profile?.age || 28);
+  const [ageInputMode, setAgeInputMode] = useState<'slider' | 'birthdate'>('slider');
+  const [birthdate, setBirthdate] = useState('');
+  const [specialCondition, setSpecialCondition] = useState<SpecialCondition>(initialData?.profile?.specialCondition || 'none');
+  const [fitnessGoal, setFitnessGoal] = useState<FitnessGoal>(initialData?.profile?.fitnessGoal || 'maintain');
+  const [mySupplements, setMySupplements] = useState<string[]>(initialData?.profile?.mySupplements || []);
+  const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
+  const [showSupplementPicker, setShowSupplementPicker] = useState(false);
+  const [showImprovementPicker, setShowImprovementPicker] = useState(false);
+
+  const calculateAgeFromBirthdate = (bd: string) => {
+    if (!bd) return 28;
+    const birth = new Date(bd);
+    const today = new Date();
+    let calculatedAge = today.getFullYear() - birth.getFullYear();
+    const monthDiff = today.getMonth() - birth.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+      calculatedAge--;
+    }
+    return calculatedAge;
+  };
+
+  const handleBirthdateChange = (bd: string) => {
+    setBirthdate(bd);
+    const calculatedAge = calculateAgeFromBirthdate(bd);
+    setAge(calculatedAge);
+  };
+
+  const handleSave = () => {
+    onSave({
+      startDate,
+      cycleLength: parseInt(cycleLength) || 28,
+      profile: {
+        age,
+        specialCondition,
+        fitnessGoal,
+        mySupplements,
+        improvementGoals,
+      },
+    });
+  };
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
     >
-      <motion.div 
+      <motion.div
         initial={{ y: '100%' }}
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl"
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
       >
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-serif font-medium">设置周期</h2>
+          <h2 className="text-2xl font-serif font-medium">设置</h2>
           {initialData && (
             <button onClick={onClose} className="p-2 bg-gray-100 rounded-full">
               <X className="w-4 h-4" />
@@ -396,26 +609,263 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         <div className="space-y-5">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
-            <input 
-              type="date" 
+            <input
+              type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
             />
           </div>
-          
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
-            <input 
-              type="number" 
+            <input
+              type="number"
               value={cycleLength}
               onChange={(e) => setCycleLength(e.target.value)}
               className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
             />
           </div>
 
-          <button 
-            onClick={() => onSave({ startDate, cycleLength: parseInt(cycleLength) || 28 })}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">年龄 (可选)</label>
+            <div className="flex gap-2 mb-3">
+              <button
+                type="button"
+                onClick={() => setAgeInputMode('slider')}
+                className={cn(
+                  'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                  ageInputMode === 'slider'
+                    ? 'bg-[#5A5A40] text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                )}
+              >
+                滑动选择
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgeInputMode('birthdate')}
+                className={cn(
+                  'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                  ageInputMode === 'birthdate'
+                    ? 'bg-[#5A5A40] text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                )}
+              >
+                出生日期
+              </button>
+            </div>
+            {ageInputMode === 'slider' ? (
+              <>
+                <input
+                  type="range"
+                  min="15"
+                  max="55"
+                  value={age}
+                  onChange={(e) => setAge(parseInt(e.target.value))}
+                  className="w-full"
+                />
+                <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
+              </>
+            ) : (
+              <>
+                <input
+                  type="date"
+                  value={birthdate}
+                  onChange={(e) => handleBirthdateChange(e.target.value)}
+                  max={new Date().toISOString().split('T')[0]}
+                  className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                />
+                {birthdate && (
+                  <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-3">特殊状态（可选）</label>
+            <div className="space-y-3">
+              {[
+                {
+                  value: 'none',
+                  title: '无特殊状态',
+                  symptoms: ['月经周期规律，无明显不适'],
+                },
+                {
+                  value: 'pcos',
+                  title: '多囊卵巢综合征 PCOS',
+                  symptoms: [
+                    '月经不规律或长期不来',
+                    '体毛较多、痤疮明显',
+                    '体重容易增加难以减少',
+                    '曾被医生诊断或怀疑',
+                  ],
+                },
+                {
+                  value: 'endometriosis',
+                  title: '子宫内膜异位症',
+                  symptoms: [
+                    '经期疼痛剧烈，需要止痛药',
+                    '非经期也有盆腔疼痛',
+                    '性交时疼痛',
+                    '曾被医生诊断或怀疑',
+                  ],
+                },
+                {
+                  value: 'perimenopause',
+                  title: '围绝经期',
+                  symptoms: [
+                    '月经开始不规律',
+                    '潮热、夜间盗汗',
+                    '睡眠变差、情绪波动明显',
+                    '年龄在 40 岁以上',
+                  ],
+                },
+              ].map((condition) => (
+                <button
+                  key={condition.value}
+                  type="button"
+                  onClick={() => setSpecialCondition(condition.value as SpecialCondition)}
+                  className={cn(
+                    'w-full text-left p-4 rounded-xl border-2 transition-all',
+                    specialCondition === condition.value
+                      ? 'border-[#5A5A40] bg-[#5A5A40]/5'
+                      : 'border-gray-200 bg-white hover:border-gray-300'
+                  )}
+                >
+                  <div className="flex items-start justify-between mb-2">
+                    <h3 className="font-medium text-gray-900">{condition.title}</h3>
+                    <div
+                      className={cn(
+                        'w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0',
+                        specialCondition === condition.value
+                          ? 'border-[#5A5A40] bg-[#5A5A40]'
+                          : 'border-gray-300'
+                      )}
+                    >
+                      {specialCondition === condition.value && (
+                        <Check className="w-3 h-3 text-white" />
+                      )}
+                    </div>
+                  </div>
+                  <ul className="space-y-1">
+                    {condition.symptoms.map((symptom, idx) => (
+                      <li key={idx} className="text-xs text-gray-600 flex items-start">
+                        <span className="mr-1.5 mt-0.5">•</span>
+                        <span>{symptom}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-gray-500 mt-3 text-center">
+              以上仅供自查参考，如有疑问请咨询医生
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">运动目标</label>
+            <select
+              value={fitnessGoal}
+              onChange={(e) => setFitnessGoal(e.target.value as FitnessGoal)}
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+            >
+              <option value="maintain">保持健康</option>
+              <option value="lose_fat">减脂</option>
+              <option value="build_muscle">增肌</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">我的补剂库</label>
+            <div className="flex flex-wrap gap-2 mb-2">
+              {mySupplements.map((sup, idx) => (
+                <span key={idx} className="bg-[#5A5A40]/10 text-[#5A5A40] px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                  {SUPPLEMENT_DATABASE[sup]?.name || sup}
+                  <button onClick={() => setMySupplements(mySupplements.filter((_, i) => i !== idx))} className="hover:text-red-600">
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <button
+              onClick={() => setShowSupplementPicker(!showSupplementPicker)}
+              className="text-sm text-[#5A5A40] underline"
+            >
+              {showSupplementPicker ? '收起' : '添加补剂'}
+            </button>
+            {showSupplementPicker && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {Object.entries(SUPPLEMENT_DATABASE).map(([key, sup]) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      if (!mySupplements.includes(key)) {
+                        setMySupplements([...mySupplements, key]);
+                      }
+                    }}
+                    disabled={mySupplements.includes(key)}
+                    className={cn(
+                      "text-xs p-2 rounded-lg border transition-colors text-left",
+                      mySupplements.includes(key)
+                        ? "bg-gray-100 text-gray-400 border-gray-200"
+                        : "bg-white border-gray-200 hover:border-[#5A5A40] hover:bg-[#5A5A40]/5"
+                    )}
+                  >
+                    {sup.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">我想改善的问题</label>
+            <div className="flex flex-wrap gap-2 mb-2">
+              {improvementGoals.map((goal, idx) => (
+                <span key={idx} className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                  {IMPROVEMENT_GOALS[goal as keyof typeof IMPROVEMENT_GOALS] || goal}
+                  <button onClick={() => setImprovementGoals(improvementGoals.filter((_, i) => i !== idx))} className="hover:text-red-600">
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <button
+              onClick={() => setShowImprovementPicker(!showImprovementPicker)}
+              className="text-sm text-[#5A5A40] underline"
+            >
+              {showImprovementPicker ? '收起' : '添加目标'}
+            </button>
+            {showImprovementPicker && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {Object.entries(IMPROVEMENT_GOALS).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => {
+                      if (!improvementGoals.includes(key)) {
+                        setImprovementGoals([...improvementGoals, key]);
+                      }
+                    }}
+                    disabled={improvementGoals.includes(key)}
+                    className={cn(
+                      "text-xs p-2 rounded-lg border transition-colors",
+                      improvementGoals.includes(key)
+                        ? "bg-gray-100 text-gray-400 border-gray-200"
+                        : "bg-white border-gray-200 hover:border-emerald-500 hover:bg-emerald-50"
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={handleSave}
             className="w-full bg-[#5A5A40] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#4a4a35] transition-colors"
           >
             保存设置
