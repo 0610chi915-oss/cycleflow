@@ -548,8 +548,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
   const [fitnessGoal, setFitnessGoal] = useState<FitnessGoal>(initialData?.profile?.fitnessGoal || 'maintain');
   const [mySupplements, setMySupplements] = useState<string[]>(initialData?.profile?.mySupplements || []);
   const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
-  const [showSupplementPicker, setShowSupplementPicker] = useState(false);
-  const [showImprovementPicker, setShowImprovementPicker] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
 
   const calculateAgeFromBirthdate = (bd: string) => {
     if (!bd) return 28;
@@ -568,6 +567,26 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
     const calculatedAge = calculateAgeFromBirthdate(bd);
     setAge(calculatedAge);
   };
+
+  const completionItems = [
+    { done: !!startDate },
+    { done: !!cycleLength && parseInt(cycleLength) > 0 },
+    { done: !!age },
+    { done: mySupplements.length > 0 },
+    { done: improvementGoals.length > 0 },
+  ];
+  const completedCount = completionItems.filter(i => i.done).length;
+  const totalCount = completionItems.length;
+
+  const completionText = (() => {
+    if (completedCount === totalCount) return '资料已填写完整，建议定期更新 ✓';
+    if (step === 1) {
+      const page1Done = completionItems.slice(0, 3).filter(i => i.done).length;
+      if (page1Done < 2) return `基础信息填写中（${page1Done}/3）`;
+      return '基础信息已完成，继续完善个性化设置';
+    }
+    return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
+  })();
 
   const handleSave = () => {
     onSave({
@@ -597,7 +616,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         transition={{ type: 'spring', damping: 25, stiffness: 200 }}
         className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
       >
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex justify-between items-center mb-4">
           <h2 className="text-2xl font-serif font-medium">设置</h2>
           {initialData && (
             <button onClick={onClose} className="p-2 bg-gray-100 rounded-full">
@@ -606,206 +625,126 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
           )}
         </div>
 
-        <div className="space-y-5">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
-            <input
-              type="number"
-              value={cycleLength}
-              onChange={(e) => setCycleLength(e.target.value)}
-              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">年龄 (可选)</label>
-            <div className="flex gap-2 mb-3">
-              <button
-                type="button"
-                onClick={() => setAgeInputMode('slider')}
+        {/* 完整度提示 */}
+        <div className="mb-5 px-4 py-3 bg-[#5A5A40]/5 rounded-xl flex items-center justify-between">
+          <p className="text-xs text-[#5A5A40] leading-relaxed">{completionText}</p>
+          <div className="flex gap-1 ml-3 flex-shrink-0">
+            {[1, 2].map(s => (
+              <div
+                key={s}
                 className={cn(
-                  'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                  ageInputMode === 'slider'
-                    ? 'bg-[#5A5A40] text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  "h-1.5 w-8 rounded-full transition-colors",
+                  step >= s ? "bg-[#5A5A40]" : "bg-gray-200"
                 )}
-              >
-                滑动选择
-              </button>
-              <button
-                type="button"
-                onClick={() => setAgeInputMode('birthdate')}
-                className={cn(
-                  'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                  ageInputMode === 'birthdate'
-                    ? 'bg-[#5A5A40] text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                )}
-              >
-                出生日期
-              </button>
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Page 1: 基础信息 */}
+        {step === 1 && (
+          <div className="space-y-5">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+              />
             </div>
-            {ageInputMode === 'slider' ? (
-              <>
-                <input
-                  type="range"
-                  min="15"
-                  max="55"
-                  value={age}
-                  onChange={(e) => setAge(parseInt(e.target.value))}
-                  className="w-full"
-                />
-                <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
-              </>
-            ) : (
-              <>
-                <input
-                  type="date"
-                  value={birthdate}
-                  onChange={(e) => handleBirthdateChange(e.target.value)}
-                  max={new Date().toISOString().split('T')[0]}
-                  className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
-                />
-                {birthdate && (
-                  <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
-                )}
-              </>
-            )}
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-3">特殊状态（可选）</label>
-            <div className="space-y-3">
-              {[
-                {
-                  value: 'none',
-                  title: '无特殊状态',
-                  symptoms: ['月经周期规律，无明显不适'],
-                },
-                {
-                  value: 'pcos',
-                  title: '多囊卵巢综合征 PCOS',
-                  symptoms: [
-                    '月经不规律或长期不来',
-                    '体毛较多、痤疮明显',
-                    '体重容易增加难以减少',
-                    '曾被医生诊断或怀疑',
-                  ],
-                },
-                {
-                  value: 'endometriosis',
-                  title: '子宫内膜异位症',
-                  symptoms: [
-                    '经期疼痛剧烈，需要止痛药',
-                    '非经期也有盆腔疼痛',
-                    '性交时疼痛',
-                    '曾被医生诊断或怀疑',
-                  ],
-                },
-                {
-                  value: 'perimenopause',
-                  title: '围绝经期',
-                  symptoms: [
-                    '月经开始不规律',
-                    '潮热、夜间盗汗',
-                    '睡眠变差、情绪波动明显',
-                    '年龄在 40 岁以上',
-                  ],
-                },
-              ].map((condition) => (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
+              <input
+                type="number"
+                value={cycleLength}
+                onChange={(e) => setCycleLength(e.target.value)}
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">年龄 (可选)</label>
+              <div className="flex gap-2 mb-3">
                 <button
-                  key={condition.value}
                   type="button"
-                  onClick={() => setSpecialCondition(condition.value as SpecialCondition)}
+                  onClick={() => setAgeInputMode('slider')}
                   className={cn(
-                    'w-full text-left p-4 rounded-xl border-2 transition-all',
-                    specialCondition === condition.value
-                      ? 'border-[#5A5A40] bg-[#5A5A40]/5'
-                      : 'border-gray-200 bg-white hover:border-gray-300'
+                    'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                    ageInputMode === 'slider' ? 'bg-[#5A5A40] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   )}
                 >
-                  <div className="flex items-start justify-between mb-2">
-                    <h3 className="font-medium text-gray-900">{condition.title}</h3>
-                    <div
-                      className={cn(
-                        'w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0',
-                        specialCondition === condition.value
-                          ? 'border-[#5A5A40] bg-[#5A5A40]'
-                          : 'border-gray-300'
-                      )}
-                    >
-                      {specialCondition === condition.value && (
-                        <Check className="w-3 h-3 text-white" />
-                      )}
-                    </div>
-                  </div>
-                  <ul className="space-y-1">
-                    {condition.symptoms.map((symptom, idx) => (
-                      <li key={idx} className="text-xs text-gray-600 flex items-start">
-                        <span className="mr-1.5 mt-0.5">•</span>
-                        <span>{symptom}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  滑动选择
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setAgeInputMode('birthdate')}
+                  className={cn(
+                    'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
+                    ageInputMode === 'birthdate' ? 'bg-[#5A5A40] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  )}
+                >
+                  出生日期
+                </button>
+              </div>
+              {ageInputMode === 'slider' ? (
+                <>
+                  <input
+                    type="range"
+                    min="15"
+                    max="55"
+                    value={age}
+                    onChange={(e) => setAge(parseInt(e.target.value))}
+                    className="w-full"
+                  />
+                  <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
+                </>
+              ) : (
+                <>
+                  <input
+                    type="date"
+                    value={birthdate}
+                    onChange={(e) => handleBirthdateChange(e.target.value)}
+                    max={new Date().toISOString().split('T')[0]}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                  />
+                  {birthdate && (
+                    <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
+                  )}
+                </>
+              )}
             </div>
-            <p className="text-xs text-gray-500 mt-3 text-center">
-              以上仅供自查参考，如有疑问请咨询医生
-            </p>
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">运动目标</label>
-            <select
-              value={fitnessGoal}
-              onChange={(e) => setFitnessGoal(e.target.value as FitnessGoal)}
-              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
-            >
-              <option value="maintain">保持健康</option>
-              <option value="lose_fat">减脂</option>
-              <option value="build_muscle">增肌</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">我的补剂库</label>
-            <div className="flex flex-wrap gap-2 mb-2">
-              {mySupplements.map((sup, idx) => (
-                <span key={idx} className="bg-[#5A5A40]/10 text-[#5A5A40] px-3 py-1 rounded-full text-sm flex items-center gap-1">
-                  {SUPPLEMENT_DATABASE[sup]?.name || sup}
-                  <button onClick={() => setMySupplements(mySupplements.filter((_, i) => i !== idx))} className="hover:text-red-600">
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
             <button
-              onClick={() => setShowSupplementPicker(!showSupplementPicker)}
-              className="text-sm text-[#5A5A40] underline"
+              onClick={() => setStep(2)}
+              className="w-full bg-[#5A5A40] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#4a4a35] transition-colors"
             >
-              {showSupplementPicker ? '收起' : '添加补剂'}
+              下一步：个性化设置 →
             </button>
-            {showSupplementPicker && (
-              <div className="mt-2 grid grid-cols-2 gap-2">
+          </div>
+        )}
+
+        {/* Page 2: 个性化设置 */}
+        {step === 2 && (
+          <div className="space-y-5">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">我的补剂库</label>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {mySupplements.map((sup, idx) => (
+                  <span key={idx} className="bg-[#5A5A40]/10 text-[#5A5A40] px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                    {SUPPLEMENT_DATABASE[sup]?.name || sup}
+                    <button onClick={() => setMySupplements(mySupplements.filter((_, i) => i !== idx))} className="hover:text-red-600">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 {Object.entries(SUPPLEMENT_DATABASE).map(([key, sup]) => (
                   <button
                     key={key}
-                    onClick={() => {
-                      if (!mySupplements.includes(key)) {
-                        setMySupplements([...mySupplements, key]);
-                      }
-                    }}
+                    onClick={() => { if (!mySupplements.includes(key)) setMySupplements([...mySupplements, key]); }}
                     disabled={mySupplements.includes(key)}
                     className={cn(
                       "text-xs p-2 rounded-lg border transition-colors text-left",
@@ -818,37 +757,25 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">我想改善的问题</label>
-            <div className="flex flex-wrap gap-2 mb-2">
-              {improvementGoals.map((goal, idx) => (
-                <span key={idx} className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-sm flex items-center gap-1">
-                  {IMPROVEMENT_GOALS[goal as keyof typeof IMPROVEMENT_GOALS] || goal}
-                  <button onClick={() => setImprovementGoals(improvementGoals.filter((_, i) => i !== idx))} className="hover:text-red-600">
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
             </div>
-            <button
-              onClick={() => setShowImprovementPicker(!showImprovementPicker)}
-              className="text-sm text-[#5A5A40] underline"
-            >
-              {showImprovementPicker ? '收起' : '添加目标'}
-            </button>
-            {showImprovementPicker && (
-              <div className="mt-2 grid grid-cols-2 gap-2">
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">我想改善的问题</label>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {improvementGoals.map((goal, idx) => (
+                  <span key={idx} className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                    {IMPROVEMENT_GOALS[goal as keyof typeof IMPROVEMENT_GOALS] || goal}
+                    <button onClick={() => setImprovementGoals(improvementGoals.filter((_, i) => i !== idx))} className="hover:text-red-600">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 {Object.entries(IMPROVEMENT_GOALS).map(([key, label]) => (
                   <button
                     key={key}
-                    onClick={() => {
-                      if (!improvementGoals.includes(key)) {
-                        setImprovementGoals([...improvementGoals, key]);
-                      }
-                    }}
+                    onClick={() => { if (!improvementGoals.includes(key)) setImprovementGoals([...improvementGoals, key]); }}
                     disabled={improvementGoals.includes(key)}
                     className={cn(
                       "text-xs p-2 rounded-lg border transition-colors",
@@ -861,16 +788,75 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                   </button>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
 
-          <button
-            onClick={handleSave}
-            className="w-full bg-[#5A5A40] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#4a4a35] transition-colors"
-          >
-            保存设置
-          </button>
-        </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">运动目标</label>
+              <select
+                value={fitnessGoal}
+                onChange={(e) => setFitnessGoal(e.target.value as FitnessGoal)}
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+              >
+                <option value="maintain">保持健康</option>
+                <option value="lose_fat">减脂</option>
+                <option value="build_muscle">增肌</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-3">特殊状态（可选）</label>
+              <div className="space-y-3">
+                {[
+                  { value: 'none', title: '无特殊状态', symptoms: ['月经周期规律，无明显不适'] },
+                  { value: 'pcos', title: '多囊卵巢综合征 PCOS', symptoms: ['月经不规律或长期不来', '体毛较多、痤疮明显', '体重容易增加难以减少', '曾被医生诊断或怀疑'] },
+                  { value: 'endometriosis', title: '子宫内膜异位症', symptoms: ['经期疼痛剧烈，需要止痛药', '非经期也有盆腔疼痛', '性交时疼痛', '曾被医生诊断或怀疑'] },
+                  { value: 'perimenopause', title: '围绝经期', symptoms: ['月经开始不规律', '潮热、夜间盗汗', '睡眠变差、情绪波动明显', '年龄在 40 岁以上'] },
+                ].map((condition) => (
+                  <button
+                    key={condition.value}
+                    type="button"
+                    onClick={() => setSpecialCondition(condition.value as SpecialCondition)}
+                    className={cn(
+                      'w-full text-left p-4 rounded-xl border-2 transition-all',
+                      specialCondition === condition.value ? 'border-[#5A5A40] bg-[#5A5A40]/5' : 'border-gray-200 bg-white hover:border-gray-300'
+                    )}
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <h3 className="font-medium text-gray-900">{condition.title}</h3>
+                      <div className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', specialCondition === condition.value ? 'border-[#5A5A40] bg-[#5A5A40]' : 'border-gray-300')}>
+                        {specialCondition === condition.value && <Check className="w-3 h-3 text-white" />}
+                      </div>
+                    </div>
+                    <ul className="space-y-1">
+                      {condition.symptoms.map((symptom, idx) => (
+                        <li key={idx} className="text-xs text-gray-600 flex items-start">
+                          <span className="mr-1.5 mt-0.5">•</span>
+                          <span>{symptom}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mt-3 text-center">以上仅供自查参考，如有疑问请咨询医生</p>
+            </div>
+
+            <div className="flex gap-3 mt-4">
+              <button
+                onClick={() => setStep(1)}
+                className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-4 font-medium hover:bg-gray-200 transition-colors"
+              >
+                ← 上一步
+              </button>
+              <button
+                onClick={handleSave}
+                className="flex-[2] bg-[#5A5A40] text-white rounded-xl py-4 font-medium hover:bg-[#4a4a35] transition-colors"
+              >
+                保存设置
+              </button>
+            </div>
+          </div>
+        )}
       </motion.div>
     </motion.div>
   );
