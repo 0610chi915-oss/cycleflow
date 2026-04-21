@@ -39,3 +39,8 @@ export interface SupplementLog {
   supplement: string;
   checked: boolean;
 }
+
+export interface PeriodRecord {
+  id: string;
+  date: string;
+}

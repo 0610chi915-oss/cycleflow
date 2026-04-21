@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal } from './types';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
@@ -18,6 +18,8 @@ export default function App() {
   
   // Alerts
   const [activeAlert, setActiveAlert] = useState<{title: string, message: string} | null>(null);
+  const [periodHistory, setPeriodHistory] = useState<PeriodRecord[]>([]);
+  const [periodAlert, setPeriodAlert] = useState<{ interval: number } | null>(null);
 
   useEffect(() => {
     // Load data from local storage
@@ -36,6 +38,9 @@ export default function App() {
     
     const storedSupplements = localStorage.getItem('supplementLogs');
     if (storedSupplements) setSupplementLogs(JSON.parse(storedSupplements));
+
+    const storedPeriods = localStorage.getItem('periodHistory');
+    if (storedPeriods) setPeriodHistory(JSON.parse(storedPeriods));
   }, []);
 
   const saveCycleData = (data: CycleData) => {
@@ -98,6 +103,29 @@ export default function App() {
   })();
 
   // --- Handlers ---
+
+  const handleRecordPeriod = () => {
+    const today = formatDate(new Date());
+    if (periodHistory.some(r => r.date === today)) return;
+
+    const sorted = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const last = sorted[0];
+    const newRecord: PeriodRecord = { id: Date.now().toString(), date: today };
+    const newHistory = [...periodHistory, newRecord];
+    setPeriodHistory(newHistory);
+    localStorage.setItem('periodHistory', JSON.stringify(newHistory));
+
+    if (cycleData) {
+      const updated = { ...cycleData, startDate: today };
+      setCycleData(updated);
+      localStorage.setItem('cycleData', JSON.stringify(updated));
+    }
+
+    if (last) {
+      const interval = Math.round((new Date(today).getTime() - new Date(last.date).getTime()) / (1000 * 60 * 60 * 24));
+      if (interval < 21 || interval > 35) setPeriodAlert({ interval });
+    }
+  };
 
   const handleLogWeight = (weight: number) => {
     const newLog: WeightLog = {
@@ -247,6 +275,24 @@ export default function App() {
             </div>
           </div>
         )}
+        {cycleData && (
+          <div className="mt-3">
+            {periodHistory.some(r => r.date === todayStr) ? (
+              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+                <Check className="w-4 h-4" />
+                今日经期已记录
+              </div>
+            ) : (
+              <button
+                onClick={handleRecordPeriod}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium hover:bg-rose-100 transition-colors"
+              >
+                <Calendar className="w-4 h-4" />
+                今天来月经了
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
@@ -366,6 +412,32 @@ export default function App() {
                 模拟连续三周期黄体期低落 (测试报告)
               </button>
             </ModuleCard>
+            {/* Module F: Period History */}
+            {periodHistory.length > 0 && (
+              <ModuleCard title="经期记录" icon={<Calendar className="w-5 h-5" />} subtitle="Period History">
+                <div className="space-y-2">
+                  {[...periodHistory]
+                    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                    .map((record, idx, arr) => {
+                      const next = arr[idx + 1];
+                      const interval = next
+                        ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
+                        : null;
+                      const isAbnormal = interval !== null && (interval < 21 || interval > 35);
+                      return (
+                        <div key={record.id} className="flex items-center justify-between p-3 bg-white rounded-xl border border-black/5 shadow-sm">
+                          <span className="text-sm text-gray-700">{record.date}</span>
+                          {interval !== null && (
+                            <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
+                              距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </ModuleCard>
+            )}
           </>
         )}
       </main>
@@ -384,10 +456,20 @@ export default function App() {
       {/* Alert Modal */}
       <AnimatePresence>
         {activeAlert && (
-          <AlertModal 
-            title={activeAlert.title} 
-            message={activeAlert.message} 
-            onClose={() => setActiveAlert(null)} 
+          <AlertModal
+            title={activeAlert.title}
+            message={activeAlert.message}
+            onClose={() => setActiveAlert(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Period Alert Modal */}
+      <AnimatePresence>
+        {periodAlert && (
+          <PeriodAlertModal
+            interval={periodAlert.interval}
+            onClose={() => setPeriodAlert(null)}
           />
         )}
       </AnimatePresence>
@@ -881,10 +963,55 @@ function AlertModal({ title, message, onClose }: { title: string, message: strin
         </div>
         <h3 className="text-xl font-serif font-medium mb-2">{title}</h3>
         <p className="text-sm text-gray-600 leading-relaxed mb-6">{message}</p>
-        <button 
+        <button
           onClick={onClose}
           className="w-full bg-gray-100 text-gray-800 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
         >
+          我知道了
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function PeriodAlertModal({ interval, onClose }: { interval: number, onClose: () => void }) {
+  const title = interval < 21 ? `间隔仅 ${interval} 天，周期偏短` : `间隔 ${interval} 天，周期偏长`;
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]"
+      >
+        <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <h3 className="text-xl font-serif font-medium mb-2 text-center">{title}</h3>
+        <p className="text-sm text-gray-500 text-center mb-5">周期变化有很多原因，先来看看最常见的：</p>
+        <div className="space-y-2 mb-5">
+          {[
+            { emoji: '😮‍💨', label: '压力过大', desc: '皮质醇升高会抑制排卵，影响周期长短' },
+            { emoji: '😴', label: '睡眠不足', desc: '睡眠紊乱直接影响激素分泌节律' },
+            { emoji: '⚖️', label: '体重变化', desc: '短期内体重明显增减会影响雌激素水平' },
+            { emoji: '💊', label: '服药影响', desc: '抗生素、激素类药物、避孕药调整等' },
+          ].map(item => (
+            <div key={item.label} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
+              <span className="text-lg">{item.emoji}</span>
+              <div>
+                <p className="text-sm font-medium text-gray-800">{item.label}</p>
+                <p className="text-xs text-gray-500 mt-0.5">{item.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="p-3 bg-rose-50 rounded-xl mb-5 border border-rose-100">
+          <p className="text-xs text-rose-700 leading-relaxed">
+            如果以上都不符合，且你有性生活，可以考虑排除妊娠可能。如周期持续异常，建议咨询妇科医生。
+          </p>
+        </div>
+        <button onClick={onClose} className="w-full bg-gray-100 text-gray-800 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors">
           我知道了
         </button>
       </motion.div>
