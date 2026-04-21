@@ -438,6 +438,22 @@ export default function App() {
                 </div>
               </ModuleCard>
             )}
+
+            {/* 测试按钮 */}
+            <div className="flex gap-2">
+              <button
+                onClick={() => setPeriodAlert({ interval: 18 })}
+                className="flex-1 text-xs text-gray-400 underline py-2"
+              >
+                测试：周期偏短预警
+              </button>
+              <button
+                onClick={() => setPeriodAlert({ interval: 40 })}
+                className="flex-1 text-xs text-gray-400 underline py-2"
+              >
+                测试：周期偏长预警
+              </button>
+            </div>
           </>
         )}
       </main>
@@ -975,7 +991,25 @@ function AlertModal({ title, message, onClose }: { title: string, message: strin
 }
 
 function PeriodAlertModal({ interval, onClose }: { interval: number, onClose: () => void }) {
-  const title = interval < 21 ? `间隔仅 ${interval} 天，周期偏短` : `间隔 ${interval} 天，周期偏长`;
+  const isShort = interval < 21;
+  const title = isShort ? `间隔仅 ${interval} 天，周期偏短` : `间隔 ${interval} 天，周期偏长`;
+
+  const reasons = isShort
+    ? [
+        { emoji: '😮‍💨', label: '压力过大', desc: '可能导致黄体期缩短，周期提前' },
+        { emoji: '😴', label: '睡眠不足', desc: '睡眠紊乱直接影响激素分泌节律' },
+        { emoji: '⚖️', label: '体重变化', desc: '短期内体重明显增减会影响雌激素水平' },
+        { emoji: '💊', label: '服药影响', desc: '抗生素、激素类药物、避孕药调整等' },
+        { emoji: '🕰️', label: '年龄因素', desc: '35岁后卵泡期自然缩短，周期偏短属正常范围' },
+      ]
+    : [
+        { emoji: '😮‍💨', label: '压力过大', desc: '皮质醇升高会抑制排卵，导致周期延长' },
+        { emoji: '😴', label: '睡眠不足', desc: '睡眠紊乱直接影响激素分泌节律' },
+        { emoji: '⚖️', label: '体重变化', desc: '短期内体重明显增减会影响雌激素水平' },
+        { emoji: '💊', label: '服药影响', desc: '抗生素、激素类药物、避孕药调整等' },
+        { emoji: '🔍', label: 'PCOS 可能性', desc: '多囊卵巢综合征是周期偏长最常见原因之一', bold: true },
+      ];
+
   return (
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -991,21 +1025,23 @@ function PeriodAlertModal({ interval, onClose }: { interval: number, onClose: ()
         <h3 className="text-xl font-serif font-medium mb-2 text-center">{title}</h3>
         <p className="text-sm text-gray-500 text-center mb-5">周期变化有很多原因，先来看看最常见的：</p>
         <div className="space-y-2 mb-5">
-          {[
-            { emoji: '😮‍💨', label: '压力过大', desc: '皮质醇升高会抑制排卵，影响周期长短' },
-            { emoji: '😴', label: '睡眠不足', desc: '睡眠紊乱直接影响激素分泌节律' },
-            { emoji: '⚖️', label: '体重变化', desc: '短期内体重明显增减会影响雌激素水平' },
-            { emoji: '💊', label: '服药影响', desc: '抗生素、激素类药物、避孕药调整等' },
-          ].map(item => (
+          {reasons.map(item => (
             <div key={item.label} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
               <span className="text-lg">{item.emoji}</span>
               <div>
-                <p className="text-sm font-medium text-gray-800">{item.label}</p>
+                <p className={cn("text-sm text-gray-800", item.bold && "font-semibold")}>{item.label}</p>
                 <p className="text-xs text-gray-500 mt-0.5">{item.desc}</p>
               </div>
             </div>
           ))}
         </div>
+        {!isShort && (
+          <div className="p-3 bg-amber-50 rounded-xl mb-5 border border-amber-100">
+            <p className="text-xs text-amber-800 leading-relaxed">
+              如果周期持续偏长，建议到医院检查激素六项，排查 PCOS 等内分泌问题。
+            </p>
+          </div>
+        )}
         <div className="p-3 bg-rose-50 rounded-xl mb-5 border border-rose-100">
           <p className="text-xs text-rose-700 leading-relaxed">
             如果以上都不符合，且你有性生活，可以考虑排除妊娠可能。如周期持续异常，建议咨询妇科医生。
