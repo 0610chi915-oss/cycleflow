@@ -44,3 +44,11 @@ export interface PeriodRecord {
   id: string;
   date: string;
 }
+
+export interface InterventionState {
+  eventDate: string;          // 行程日期 YYYY-MM-DD
+  predictedPeriodDate: string; // 预测经期开始日期 YYYY-MM-DD
+  suggestedStartDate: string;  // 建议服药开始日期（行程前 4 天）
+  medicationStarted: boolean;  // 用户是否已点击「今天开始服药」
+  active: boolean;             // 干预模式是否激活（服药中）
+}
