@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord } from './types';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
@@ -20,6 +20,9 @@ export default function App() {
   const [activeAlert, setActiveAlert] = useState<{title: string, message: string} | null>(null);
   const [periodHistory, setPeriodHistory] = useState<PeriodRecord[]>([]);
   const [periodAlert, setPeriodAlert] = useState<{ interval: number } | null>(null);
+  const [interventionState, setInterventionState] = useState<InterventionState | null>(null);
+  const [showEventDateModal, setShowEventDateModal] = useState(false);
+  const [conflictData, setConflictData] = useState<{ eventDate: string, predictedDate: string, suggestedStart: string } | null>(null);
 
   useEffect(() => {
     // Load data from local storage
@@ -41,6 +44,9 @@ export default function App() {
 
     const storedPeriods = localStorage.getItem('periodHistory');
     if (storedPeriods) setPeriodHistory(JSON.parse(storedPeriods));
+
+    const storedIntervention = localStorage.getItem('interventionState');
+    if (storedIntervention) setInterventionState(JSON.parse(storedIntervention));
   }, []);
 
   const saveCycleData = (data: CycleData) => {
@@ -125,6 +131,69 @@ export default function App() {
       const interval = Math.round((new Date(today).getTime() - new Date(last.date).getTime()) / (1000 * 60 * 60 * 24));
       if (interval < 21 || interval > 35) setPeriodAlert({ interval });
     }
+  };
+
+  const handlePlanEvent = (eventDateStr: string) => {
+    if (!cycleData) return;
+
+    // 计算预测经期开始日期
+    const lastPeriodDate = new Date(cycleData.startDate);
+    const predictedDate = new Date(lastPeriodDate);
+    predictedDate.setDate(predictedDate.getDate() + cycleData.cycleLength);
+    const predictedDateStr = formatDate(predictedDate);
+
+    // 冲突区间：[预测经期 - 7天, 预测经期 + 2天]
+    const conflictStart = new Date(predictedDate);
+    conflictStart.setDate(conflictStart.getDate() - 7);
+    const conflictEnd = new Date(predictedDate);
+    conflictEnd.setDate(conflictEnd.getDate() + 2);
+
+    const eventDate = new Date(eventDateStr);
+    const isConflict = eventDate >= conflictStart && eventDate <= conflictEnd;
+
+    if (isConflict) {
+      // 建议服药开始日期 = 行程日期 - 4 天
+      const suggestedStart = new Date(eventDate);
+      suggestedStart.setDate(suggestedStart.getDate() - 4);
+      const suggestedStartStr = formatDate(suggestedStart);
+
+      setConflictData({
+        eventDate: eventDateStr,
+        predictedDate: predictedDateStr,
+        suggestedStart: suggestedStartStr
+      });
+    }
+
+    setShowEventDateModal(false);
+  };
+
+  const handleConfirmIntervention = () => {
+    if (!conflictData) return;
+
+    const newState: InterventionState = {
+      eventDate: conflictData.eventDate,
+      predictedPeriodDate: conflictData.predictedDate,
+      suggestedStartDate: conflictData.suggestedStart,
+      medicationStarted: false,
+      active: false
+    };
+
+    setInterventionState(newState);
+    localStorage.setItem('interventionState', JSON.stringify(newState));
+    setConflictData(null);
+  };
+
+  const handleStartMedication = () => {
+    if (!interventionState) return;
+
+    const updated = { ...interventionState, medicationStarted: true, active: true };
+    setInterventionState(updated);
+    localStorage.setItem('interventionState', JSON.stringify(updated));
+  };
+
+  const handleExitIntervention = () => {
+    setInterventionState(null);
+    localStorage.removeItem('interventionState');
   };
 
   const handleLogWeight = (weight: number) => {
@@ -255,9 +324,22 @@ export default function App() {
       <header className="pt-12 pb-6 px-6 sticky top-0 bg-[#fcfcf9]/80 backdrop-blur-md z-10 border-b border-black/5">
         <div className="flex justify-between items-center mb-4">
           <h1 className="text-3xl font-serif font-medium tracking-tight">CycleFlow</h1>
-          <button onClick={() => setShowSettings(true)} className="p-2 rounded-full hover:bg-black/5 transition-colors">
-            <Settings className="w-5 h-5 text-gray-600" />
-          </button>
+          <div className="flex items-center gap-2">
+            {interventionState?.active && (
+              <div className="text-right mr-2">
+                <button
+                  onClick={handleExitIntervention}
+                  className="text-sm text-purple-600 hover:text-purple-700 font-medium transition-colors"
+                >
+                  退出干预模式
+                </button>
+                <p className="text-xs text-gray-500 mt-0.5">停药后经期通常在 2-3 天内到来，注意休息 🌿</p>
+              </div>
+            )}
+            <button onClick={() => setShowSettings(true)} className="p-2 rounded-full hover:bg-black/5 transition-colors">
+              <Settings className="w-5 h-5 text-gray-600" />
+            </button>
+          </div>
         </div>
         
         {cycleData && (
@@ -293,6 +375,31 @@ export default function App() {
             )}
           </div>
         )}
+        {cycleData && !interventionState && (
+          <button
+            onClick={() => setShowEventDateModal(true)}
+            className="mt-2 text-sm text-gray-500 underline hover:text-gray-700 transition-colors"
+          >
+            规划重要行程 →
+          </button>
+        )}
+
+        {interventionState && !interventionState.active && (
+          <div className="mt-3 p-3 bg-purple-50 border border-purple-200 rounded-xl">
+            {new Date(interventionState.suggestedStartDate) > new Date(todayStr) ? (
+              <p className="text-sm text-purple-700">
+                💊 距建议服药还有 {Math.ceil((new Date(interventionState.suggestedStartDate).getTime() - new Date(todayStr).getTime()) / (1000 * 60 * 60 * 24))} 天（{interventionState.suggestedStartDate}）
+              </p>
+            ) : (
+              <button
+                onClick={handleStartMedication}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+              >
+                💊 今天开始服药
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
@@ -300,64 +407,104 @@ export default function App() {
           <>
             {/* Module A: Task Pilot */}
             <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot">
-              <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
-              <button
-                onClick={handleWriteToCalendar}
-                disabled={calendarStatus === 'loading'}
-                className={cn(
-                  "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
-                  calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
-                  calendarStatus === 'error' && "bg-red-100 text-red-700",
-                  (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
-                  calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
-                )}
-              >
-                <CalendarPlus className="w-4 h-4" />
-                {calendarStatus === 'loading' && '写入中…'}
-                {calendarStatus === 'success' && '已写入飞书日历'}
-                {calendarStatus === 'error' && '写入失败，请重试'}
-                {calendarStatus === 'idle' && '写入今日飞书日历'}
-              </button>
+              {interventionState?.active ? (
+                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+              ) : (
+                <>
+                  <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
+                  <button
+                    onClick={handleWriteToCalendar}
+                    disabled={calendarStatus === 'loading'}
+                    className={cn(
+                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
+                      calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
+                      calendarStatus === 'error' && "bg-red-100 text-red-700",
+                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
+                      calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
+                    )}
+                  >
+                    <CalendarPlus className="w-4 h-4" />
+                    {calendarStatus === 'loading' && '写入中…'}
+                    {calendarStatus === 'success' && '已写入飞书日历'}
+                    {calendarStatus === 'error' && '写入失败，请重试'}
+                    {calendarStatus === 'idle' && '写入今日飞书日历'}
+                  </button>
+                </>
+              )}
             </ModuleCard>
 
             {/* Module B: Cycle Dieting */}
             <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting">
-              <p className="text-sm leading-relaxed text-gray-700">{activeDiet}</p>
-              {specialCondition !== 'none' && (
-                <p className="text-xs text-indigo-600 mt-2 bg-indigo-50 rounded-lg px-3 py-2">
-                  {SPECIAL_CONDITIONS[specialCondition].name} 专属建议
-                </p>
+              {interventionState?.active ? (
+                <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
+                  <p className="text-sm leading-relaxed text-purple-900">
+                    服药期间建议清淡饮食，减少高钠食物（腌制品、外卖）和咖啡因摄入。多补充新鲜蔬果，有助于减轻可能出现的轻微恶心感。
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm leading-relaxed text-gray-700">{activeDiet}</p>
+                  {specialCondition !== 'none' && (
+                    <p className="text-xs text-indigo-600 mt-2 bg-indigo-50 rounded-lg px-3 py-2">
+                      {SPECIAL_CONDITIONS[specialCondition].name} 专属建议
+                    </p>
+                  )}
+                </>
               )}
             </ModuleCard>
 
             {/* Module C: Adaptive Workout */}
             <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
-              <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
-              {specialCondition !== 'none' && (
-                <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
-                  {SPECIAL_CONDITIONS[specialCondition].notes}
-                </p>
+              {interventionState?.active ? (
+                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+              ) : (
+                <>
+                  <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
+                  {specialCondition !== 'none' && (
+                    <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
+                      {SPECIAL_CONDITIONS[specialCondition].notes}
+                    </p>
+                  )}
+                  {ageWorkoutNote && (
+                    <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
+                  )}
+                  {fitnessGoalNote && (
+                    <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
+                  )}
+                  <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
+                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
+                    <WeightInput
+                      currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
+                      onSave={handleLogWeight}
+                      phase={currentPhaseKey}
+                      fitnessGoal={fitnessGoal}
+                    />
+                  </div>
+                </>
               )}
-              {ageWorkoutNote && (
-                <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
-              )}
-              {fitnessGoalNote && (
-                <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
-              )}
-              <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
-                <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
-                <WeightInput
-                  currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
-                  onSave={handleLogWeight}
-                  phase={currentPhaseKey}
-                  fitnessGoal={fitnessGoal}
-                />
-              </div>
             </ModuleCard>
 
             {/* Module D: Supplement Stack */}
             <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack">
-              {computedSupplements.length === 0 ? (
+              {interventionState?.active ? (
+                <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
+                  <p className="text-sm leading-relaxed text-purple-900 mb-3">服药期间推荐：</p>
+                  <ul className="space-y-2 text-sm text-purple-800">
+                    <li className="flex items-start gap-2">
+                      <span className="text-purple-600">•</span>
+                      <span>维生素 B6（缓解恶心）</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-purple-600">•</span>
+                      <span>镁片（稳定情绪）</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-purple-600">•</span>
+                      <span>维生素 C（抗氧化支持）</span>
+                    </li>
+                  </ul>
+                </div>
+              ) : computedSupplements.length === 0 ? (
                 <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
               ) : (
                 <div className="space-y-2">
@@ -384,33 +531,39 @@ export default function App() {
 
             {/* Module E: Emotional Weather */}
             <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather">
-              <MoodSelector
-                currentMood={moodLogs.find(l => l.date === todayStr)?.mood}
-                onSelect={handleLogMood}
-              />
+              {interventionState?.active ? (
+                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+              ) : (
+                <>
+                  <MoodSelector
+                    currentMood={moodLogs.find(l => l.date === todayStr)?.mood}
+                    onSelect={handleLogMood}
+                  />
 
-              {/* Mood Insight Display */}
-              {moodLogs.find(l => l.date === todayStr)?.mood && (
-                <MoodInsight
-                  mood={moodLogs.find(l => l.date === todayStr)!.mood}
-                  phase={currentPhaseKey}
-                />
+                  {/* Mood Insight Display */}
+                  {moodLogs.find(l => l.date === todayStr)?.mood && (
+                    <MoodInsight
+                      mood={moodLogs.find(l => l.date === todayStr)!.mood}
+                      phase={currentPhaseKey}
+                    />
+                  )}
+
+                  {/* Dev tool to simulate PMS warning */}
+                  <button
+                    onClick={() => {
+                      const fakeLogs: MoodLog[] = [
+                        { id: '1', date: '2023-01-20', mood: 'low', phase: 'Luteal', cycleId: 'cycle_1' },
+                        { id: '2', date: '2023-02-18', mood: 'bad', phase: 'Luteal', cycleId: 'cycle_2' },
+                        { id: '3', date: '2023-03-19', mood: 'low', phase: 'Luteal', cycleId: 'cycle_3' },
+                      ];
+                      checkPMSWarning(fakeLogs);
+                    }}
+                    className="mt-4 text-xs text-gray-400 underline"
+                  >
+                    模拟连续三周期黄体期低落 (测试报告)
+                  </button>
+                </>
               )}
-
-              {/* Dev tool to simulate PMS warning */}
-              <button
-                onClick={() => {
-                  const fakeLogs: MoodLog[] = [
-                    { id: '1', date: '2023-01-20', mood: 'low', phase: 'Luteal', cycleId: 'cycle_1' },
-                    { id: '2', date: '2023-02-18', mood: 'bad', phase: 'Luteal', cycleId: 'cycle_2' },
-                    { id: '3', date: '2023-03-19', mood: 'low', phase: 'Luteal', cycleId: 'cycle_3' },
-                  ];
-                  checkPMSWarning(fakeLogs);
-                }}
-                className="mt-4 text-xs text-gray-400 underline"
-              >
-                模拟连续三周期黄体期低落 (测试报告)
-              </button>
             </ModuleCard>
             {/* Module F: Period History */}
             {periodHistory.length > 0 && (
@@ -486,6 +639,27 @@ export default function App() {
           <PeriodAlertModal
             interval={periodAlert.interval}
             onClose={() => setPeriodAlert(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Event Date Modal */}
+      <AnimatePresence>
+        {showEventDateModal && (
+          <EventDateModal
+            onClose={() => setShowEventDateModal(false)}
+            onConfirm={handlePlanEvent}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Conflict Modal */}
+      <AnimatePresence>
+        {conflictData && (
+          <ConflictModal
+            data={conflictData}
+            onClose={() => setConflictData(null)}
+            onConfirm={handleConfirmIntervention}
           />
         )}
       </AnimatePresence>
@@ -1050,6 +1224,97 @@ function PeriodAlertModal({ interval, onClose }: { interval: number, onClose: ()
         <button onClick={onClose} className="w-full bg-gray-100 text-gray-800 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors">
           我知道了
         </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function EventDateModal({ onClose, onConfirm }: { onClose: () => void, onConfirm: (date: string) => void }) {
+  const [date, setDate] = useState('');
+  const today = formatDate(new Date());
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (date) {
+      onConfirm(date);
+    }
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl"
+      >
+        <h3 className="text-xl font-serif font-medium mb-4 text-center">规划重要行程</h3>
+        <form onSubmit={handleSubmit}>
+          <input
+            type="date"
+            min={today}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 mb-4 focus:outline-none focus:ring-2 focus:ring-purple-500/20"
+          />
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={!date}
+              className="flex-1 bg-purple-600 text-white rounded-xl py-3 font-medium hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              确认
+            </button>
+          </div>
+        </form>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string, predictedDate: string, suggestedStart: string }, onClose: () => void, onConfirm: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl"
+      >
+        <div className="w-12 h-12 bg-purple-100 text-purple-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <Calendar className="w-6 h-6" />
+        </div>
+        <h3 className="text-xl font-serif font-medium mb-3 text-center">行程与经期时间接近</h3>
+        <p className="text-sm text-gray-600 leading-relaxed mb-4">
+          你的经期预计在 <span className="font-medium text-gray-800">{data.predictedDate}</span> 前后，与你的行程时间有些接近。
+        </p>
+        <p className="text-sm text-gray-600 leading-relaxed mb-5">
+          如果你希望推迟经期，可以考虑在 <span className="font-medium text-purple-600">{data.suggestedStart}</span> 开始服用短效避孕药。这是一种常见的经期管理方式。
+        </p>
+        <div className="flex gap-3 mb-3">
+          <button
+            onClick={onClose}
+            className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            取消
+          </button>
+          <button
+            onClick={onConfirm}
+            className="flex-1 bg-purple-600 text-white rounded-xl py-3 font-medium hover:bg-purple-700 transition-colors"
+          >
+            好的，帮我记录
+          </button>
+        </div>
+        <p className="text-xs text-gray-400 text-center">建议提前咨询医生或药师确认适合你的方案</p>
       </motion.div>
     </motion.div>
   );
