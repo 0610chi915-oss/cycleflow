@@ -23,6 +23,10 @@ export default function App() {
   const [interventionState, setInterventionState] = useState<InterventionState | null>(null);
   const [showEventDateModal, setShowEventDateModal] = useState(false);
   const [conflictData, setConflictData] = useState<{ eventDate: string, predictedDate: string, suggestedStart: string } | null>(null);
+  const [showSOSInit, setShowSOSInit] = useState(false);
+  const [showSOSLevel, setShowSOSLevel] = useState(false);
+  const [sosLevel, setSOSLevel] = useState<1 | 2 | 3 | null>(null);
+  const [sosDismissedToday, setSosDismissedToday] = useState(false);
 
   useEffect(() => {
     // Load data from local storage
@@ -47,6 +51,10 @@ export default function App() {
 
     const storedIntervention = localStorage.getItem('interventionState');
     if (storedIntervention) setInterventionState(JSON.parse(storedIntervention));
+
+    const sosDismissedDate = localStorage.getItem('sosDismissedDate');
+    const todayStr = new Date().toDateString();
+    if (sosDismissedDate === todayStr) setSosDismissedToday(true);
   }, []);
 
   const saveCycleData = (data: CycleData) => {
@@ -318,6 +326,181 @@ export default function App() {
     setTimeout(() => setCalendarStatus('idle'), 3000);
   };
 
+  const dismissSOSForToday = () => {
+    const todayStr = new Date().toDateString();
+    localStorage.setItem('sosDismissedDate', todayStr);
+    setSosDismissedToday(true);
+  };
+
+  const SOSInitModal = () => (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h3 className="text-xl font-serif font-medium mb-2 text-center">你现在感到疼痛吗？</h3>
+        <p className="text-sm text-gray-600 text-center mb-6">我们可以根据你的感受给出分级建议。</p>
+        <div className="space-y-3">
+          <button
+            onClick={() => {
+              dismissSOSForToday();
+              setShowSOSInit(false);
+            }}
+            className="w-full bg-gray-100 text-gray-800 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            还好，没有
+          </button>
+          <button
+            onClick={() => {
+              setShowSOSInit(false);
+              setShowSOSLevel(true);
+            }}
+            className="w-full bg-rose-600 text-white rounded-xl py-3 font-medium hover:bg-rose-700 transition-colors"
+          >
+            有一些
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+
+  const SOSLevelModal = () => (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h3 className="text-xl font-serif font-medium mb-2 text-center">请选择更接近你的疼痛程度</h3>
+        <div className="space-y-3 mt-5">
+          <button
+            onClick={() => {
+              setShowSOSLevel(false);
+              setSOSLevel(1);
+            }}
+            className="w-full text-left p-4 bg-rose-50 border border-rose-200 rounded-xl hover:bg-rose-100 transition-colors"
+          >
+            <p className="text-sm font-medium text-rose-800 mb-1">一级疼痛</p>
+            <p className="text-sm text-rose-700">像肚子被轻轻捏了一下，有点不舒服但还能正常活动</p>
+          </button>
+          <button
+            onClick={() => {
+              setShowSOSLevel(false);
+              setSOSLevel(2);
+            }}
+            className="w-full text-left p-4 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition-colors"
+          >
+            <p className="text-sm font-medium text-amber-800 mb-1">二级疼痛</p>
+            <p className="text-sm text-amber-700">像肚子被持续拧着，需要停下来休息</p>
+          </button>
+          <button
+            onClick={() => {
+              setShowSOSLevel(false);
+              setSOSLevel(3);
+            }}
+            className="w-full text-left p-4 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition-colors"
+          >
+            <p className="text-sm font-medium text-red-800 mb-1">三级疼痛</p>
+            <p className="text-sm text-red-700">像肚子被用力攥住，无法正常活动、冒冷汗或想吐</p>
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+
+  const SOSLevel1Modal = () => (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h3 className="text-xl font-serif font-medium mb-4 text-center">听起来是轻度不适，你可以这样做</h3>
+        <div className="space-y-3 text-sm text-gray-700">
+          <p>1. 🧘 轻柔拉伸或瑜伽：猫牛式、婴儿式可以放松腰腹肌肉，减少子宫收缩带来的紧绷感</p>
+          <p>2. 🌡️ 热敷腹部：热敷可促进局部血液循环，缓解前列腺素引起的痉挛（建议 40-45°C，每次 15-20 分钟）</p>
+          <p>3. 🎵 转移注意力：听音乐、看轻松的内容，大脑的注意力分散可以降低痛感感知</p>
+          <p>4. 🍵 温热饮品：姜茶或温水有助于放松，避免冰冷饮品刺激子宫收缩</p>
+          <p>5. 💊 如有需要：布洛芬等非处方止痛药在经期第一天服用效果最佳，可提前服用</p>
+        </div>
+        <div className="mt-5 p-3 bg-rose-50 border border-rose-100 rounded-xl">
+          <p className="text-xs text-rose-700 leading-relaxed">
+            前列腺素是引起痛经的主要原因，它会让子宫肌肉强烈收缩。以上方法都有助于减少其影响。
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            dismissSOSForToday();
+            setSOSLevel(null);
+          }}
+          className="w-full mt-5 bg-rose-600 text-white rounded-xl py-3 font-medium hover:bg-rose-700 transition-colors"
+        >
+          好的，我去试试
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+
+  const SOSLevel2Modal = () => (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h3 className="text-xl font-serif font-medium mb-3 text-center">你的身体在说：需要休息了</h3>
+        <p className="text-sm text-gray-600 leading-relaxed mb-4">
+          这个程度的疼痛值得被认真对待。先让自己停下来，找个舒适的地方休息。
+        </p>
+        <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 mb-4">
+          <p className="text-sm font-medium text-gray-800 mb-2">建议记录这些信息：</p>
+          <ul className="space-y-1 text-sm text-gray-700">
+            <li>• 疼痛位置（下腹、腰部、大腿内侧？）</li>
+            <li>• 疼痛性质（持续性、阵发性、刺痛、坠痛？）</li>
+            <li>• 伴随症状（恶心、头痛、腹泻？）</li>
+            <li>• 疼痛开始时间</li>
+          </ul>
+        </div>
+        <div className="space-y-2 text-sm text-gray-700 mb-4">
+          <p>1. 🌡️ 热敷腹部和腰部，可以同时使用两个热水袋</p>
+          <p>2. 🧘 侧卧蜷缩（胎儿式），减少腹部张力</p>
+          <p>3. 💊 布洛芬 400mg（如无禁忌），在疼痛加剧前服用效果更好</p>
+        </div>
+        <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl">
+          <p className="text-xs text-amber-800 leading-relaxed">
+            如果这种程度的疼痛每次经期都出现，建议下次就诊时告诉医生，可能需要排查子宫内膜异位症等情况。
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            dismissSOSForToday();
+            setSOSLevel(null);
+          }}
+          className="w-full mt-5 bg-amber-600 text-white rounded-xl py-3 font-medium hover:bg-amber-700 transition-colors"
+        >
+          我会记录下来
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+
+  const SOSLevel3Modal = () => (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
+      <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+        <h3 className="text-xl font-serif font-medium mb-3 text-center">你现在的状态需要被好好照顾</h3>
+        <p className="text-sm text-gray-700 leading-relaxed mb-4">
+          你描述的症状比较严重，建议你考虑今天就医，让专业的人来帮助你。
+        </p>
+        <div className="space-y-2 text-sm text-gray-700 mb-4">
+          <p>1. 🌡️ 热敷腹部，保持温暖</p>
+          <p>2. 🛋️ 平躺或侧卧，避免站立</p>
+          <p>3. 💊 如果家中有布洛芬且无禁忌，可以先服用</p>
+          <p>4. 🧊 如果冒冷汗，用温毛巾擦拭，保持体温</p>
+        </div>
+        <div className="p-3 bg-red-50 border border-red-100 rounded-xl mb-3">
+          <p className="text-xs text-red-700 leading-relaxed">
+            前往医院时，可以告诉医生：疼痛程度、开始时间、伴随症状（冷汗/恶心/呕吐）。
+          </p>
+        </div>
+        <p className="text-xs text-gray-500 mb-5">以上建议仅供参考，不构成医疗诊断。请以医生的判断为准。</p>
+        <button
+          onClick={() => {
+            dismissSOSForToday();
+            setSOSLevel(null);
+          }}
+          className="w-full bg-red-600 text-white rounded-xl py-3 font-medium hover:bg-red-700 transition-colors"
+        >
+          我明白了，我会去看医生
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+
   return (
     <div className="min-h-screen pb-20">
       {/* Header */}
@@ -374,6 +557,14 @@ export default function App() {
               </button>
             )}
           </div>
+        )}
+        {currentPhaseKey === 'Menstrual' && !sosDismissedToday && (
+          <button
+            onClick={() => setShowSOSInit(true)}
+            className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-medium hover:bg-rose-700 transition-colors"
+          >
+            🆘 经期不适？点这里
+          </button>
         )}
         {cycleData && !interventionState && (
           <button
@@ -662,6 +853,14 @@ export default function App() {
             onConfirm={handleConfirmIntervention}
           />
         )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showSOSInit && <SOSInitModal />}
+        {showSOSLevel && <SOSLevelModal />}
+        {sosLevel === 1 && <SOSLevel1Modal />}
+        {sosLevel === 2 && <SOSLevel2Modal />}
+        {sosLevel === 3 && <SOSLevel3Modal />}
       </AnimatePresence>
     </div>
   );
