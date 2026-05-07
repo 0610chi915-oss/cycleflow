@@ -88,7 +88,7 @@ export default function App() {
   const computedSupplements = (() => {
     const userOwned = profile?.mySupplements || [];
     const userGoals = profile?.improvementGoals || [];
-    if (userOwned.length === 0) return currentPhase.supplements; // fallback to defaults
+    if (userOwned.length === 0) return []; // return empty if no supplements owned
 
     return Object.entries(SUPPLEMENT_DATABASE)
       .filter(([key, sup]) => {
@@ -98,7 +98,7 @@ export default function App() {
         const conditionMatch = sup.conditions.includes('all') || sup.conditions.includes(specialCondition);
         return owned && phaseMatch && goalMatch && conditionMatch;
       })
-      .map(([, sup]) => sup.name);
+      .map(([key, sup]) => ({ key, name: sup.name, timing: sup.timing }));
   })();
 
   // Age-adjusted workout note
@@ -596,35 +596,7 @@ export default function App() {
       <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
         {cycleData && (
           <>
-            {/* Module A: Task Pilot */}
-            <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot">
-              {interventionState?.active ? (
-                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
-              ) : (
-                <>
-                  <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
-                  <button
-                    onClick={handleWriteToCalendar}
-                    disabled={calendarStatus === 'loading'}
-                    className={cn(
-                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
-                      calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
-                      calendarStatus === 'error' && "bg-red-100 text-red-700",
-                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
-                      calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
-                    )}
-                  >
-                    <CalendarPlus className="w-4 h-4" />
-                    {calendarStatus === 'loading' && '写入中…'}
-                    {calendarStatus === 'success' && '已写入飞书日历'}
-                    {calendarStatus === 'error' && '写入失败，请重试'}
-                    {calendarStatus === 'idle' && '写入今日飞书日历'}
-                  </button>
-                </>
-              )}
-            </ModuleCard>
-
-            {/* Module B: Cycle Dieting */}
+            {/* Module A: Cycle Dieting */}
             <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting">
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
@@ -644,38 +616,7 @@ export default function App() {
               )}
             </ModuleCard>
 
-            {/* Module C: Adaptive Workout */}
-            <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
-              {interventionState?.active ? (
-                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
-              ) : (
-                <>
-                  <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
-                  {specialCondition !== 'none' && (
-                    <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
-                      {SPECIAL_CONDITIONS[specialCondition].notes}
-                    </p>
-                  )}
-                  {ageWorkoutNote && (
-                    <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
-                  )}
-                  {fitnessGoalNote && (
-                    <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
-                  )}
-                  <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
-                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
-                    <WeightInput
-                      currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
-                      onSave={handleLogWeight}
-                      phase={currentPhaseKey}
-                      fitnessGoal={fitnessGoal}
-                    />
-                  </div>
-                </>
-              )}
-            </ModuleCard>
-
-            {/* Module D: Supplement Stack */}
+            {/* Module B: Supplement Stack */}
             <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack">
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
@@ -698,29 +639,16 @@ export default function App() {
               ) : computedSupplements.length === 0 ? (
                 <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
               ) : (
-                <div className="space-y-2">
-                  {computedSupplements.map((sup, idx) => {
-                    const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup)?.checked || false;
-                    return (
-                      <label key={idx} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
-                        <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
-                          {isChecked && <Check className="w-3 h-3 text-white" />}
-                        </div>
-                        <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup}</span>
-                        <input
-                          type="checkbox"
-                          className="hidden"
-                          checked={isChecked}
-                          onChange={(e) => handleToggleSupplement(sup, e.target.checked)}
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
+                <SupplementList
+                  supplements={computedSupplements}
+                  supplementLogs={supplementLogs}
+                  todayStr={todayStr}
+                  onToggle={handleToggleSupplement}
+                />
               )}
             </ModuleCard>
 
-            {/* Module E: Emotional Weather */}
+            {/* Module C: Emotional Weather */}
             <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather">
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
@@ -752,6 +680,65 @@ export default function App() {
                     className="mt-4 text-xs text-gray-400 underline"
                   >
                     模拟连续三周期黄体期低落 (测试报告)
+                  </button>
+                </>
+              )}
+            </ModuleCard>
+
+            {/* Module D: Adaptive Workout */}
+            <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
+              {interventionState?.active ? (
+                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+              ) : (
+                <>
+                  <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
+                  {specialCondition !== 'none' && (
+                    <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
+                      {SPECIAL_CONDITIONS[specialCondition].notes}
+                    </p>
+                  )}
+                  {ageWorkoutNote && (
+                    <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
+                  )}
+                  {fitnessGoalNote && (
+                    <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
+                  )}
+                  <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
+                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
+                    <WeightInput
+                      currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
+                      onSave={handleLogWeight}
+                      phase={currentPhaseKey}
+                      fitnessGoal={fitnessGoal}
+                    />
+                  </div>
+                </>
+              )}
+            </ModuleCard>
+
+            {/* Module E: Task Pilot */}
+            <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot">
+              {interventionState?.active ? (
+                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+              ) : (
+                <>
+                  <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
+                  <button
+                    onClick={handleWriteToCalendar}
+                    disabled={calendarStatus === 'loading'}
+                    className={cn(
+                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
+                      calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
+                      calendarStatus === 'error' && "bg-red-100 text-red-700",
+                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
+                      calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
+                    )}
+                  >
+                    <CalendarPlus className="w-4 h-4" />
+                    {calendarStatus === 'loading' && '写入中…'}
+                    {calendarStatus === 'success' && '已写入飞书日历'}
+                    {calendarStatus === 'error' && '写入失败，请重试'}
+                    {calendarStatus === 'idle' && '写入今日飞书日历'}
                   </button>
                 </>
               )}
@@ -976,6 +963,58 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
           <span className={cn("text-[10px]", currentMood === m.value ? "text-white/90" : "text-gray-400")}>{m.label}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
+  supplements: { key: string, name: string, timing: string }[],
+  supplementLogs: SupplementLog[],
+  todayStr: string,
+  onToggle: (supplement: string, checked: boolean) => void
+}) {
+  // Group supplements by timing
+  const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
+  const groupedByTiming = supplements.reduce((acc, sup) => {
+    if (!acc[sup.timing]) acc[sup.timing] = [];
+    acc[sup.timing].push(sup);
+    return acc;
+  }, {} as Record<string, typeof supplements>);
+
+  return (
+    <div className="space-y-4">
+      {timingOrder.map(timing => {
+        const sups = groupedByTiming[timing];
+        if (!sups || sups.length === 0) return null;
+
+        return (
+          <div key={timing}>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">{timing}</span>
+              <div className="flex-1 h-px bg-gray-200"></div>
+            </div>
+            <div className="space-y-2">
+              {sups.map((sup) => {
+                const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
+                return (
+                  <label key={sup.key} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
+                    <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
+                      {isChecked && <Check className="w-3 h-3 text-white" />}
+                    </div>
+                    <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup.name}</span>
+                    <input
+                      type="checkbox"
+                      className="hidden"
+                      checked={isChecked}
+                      onChange={(e) => onToggle(sup.name, e.target.checked)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -214,6 +214,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   phases: PhaseKey[];
   conditions: string[];
   improvements: string[];
+  timing: '早餐前' | '早餐后' | '午后' | '睡前';
 }> = {
   'vitamin-d3': {
     name: '维生素D3',
@@ -221,6 +222,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['mood', 'energy', 'bone-health'],
+    timing: '早餐后',
   },
   'creatine': {
     name: '肌酸 (3-5g/天)',
@@ -228,6 +230,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['mood', 'energy', 'fitness'],
+    timing: '早餐后',
   },
   'omega3': {
     name: 'Omega-3',
@@ -235,6 +238,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'endometriosis', 'perimenopause'],
     improvements: ['inflammation', 'mood', 'heart-health'],
+    timing: '早餐后',
   },
   'iron': {
     name: '铁剂 (甘氨酸铁/羰基铁)',
@@ -242,6 +246,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular'],
     conditions: ['all'],
     improvements: ['energy', 'fatigue'],
+    timing: '早餐前',
   },
   'magnesium': {
     name: '镁片',
@@ -249,6 +254,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Ovulatory', 'Luteal'],
     conditions: ['all', 'pcos'],
     improvements: ['sleep', 'mood', 'pms'],
+    timing: '睡前',
   },
   'calcium': {
     name: '钙',
@@ -256,6 +262,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Luteal'],
     conditions: ['all'],
     improvements: ['pms', 'bone-health'],
+    timing: '早餐后',
   },
   'vitamin-b': {
     name: '维生素B群',
@@ -263,6 +270,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual'],
     conditions: ['all'],
     improvements: ['pain', 'energy'],
+    timing: '早餐后',
   },
   'probiotics': {
     name: '益生菌',
@@ -270,6 +278,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Follicular'],
     conditions: ['all', 'pcos'],
     improvements: ['digestion', 'immunity'],
+    timing: '早餐前',
   },
   'vitamin-c': {
     name: '维生素C',
@@ -277,6 +286,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Follicular'],
     conditions: ['all'],
     improvements: ['immunity', 'skin'],
+    timing: '早餐后',
   },
   'zinc': {
     name: '锌',
@@ -284,6 +294,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Ovulatory'],
     conditions: ['all'],
     improvements: ['fertility', 'immunity'],
+    timing: '早餐后',
   },
   'coq10': {
     name: '辅酶Q10',
@@ -291,6 +302,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['energy', 'heart-health', 'fatigue'],
+    timing: '午后',
   },
   'folic-acid': {
     name: '叶酸',
@@ -298,6 +310,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['fertility', 'heart-health'],
+    timing: '早餐后',
   },
   'collagen': {
     name: '胶原蛋白',
@@ -305,6 +318,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['skin', 'bone-health'],
+    timing: '早餐前',
   },
   'melatonin': {
     name: '褪黑素',
@@ -312,6 +326,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['sleep'],
+    timing: '睡前',
   },
   'evening-primrose': {
     name: '月见草油',
@@ -319,6 +334,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     phases: ['Luteal'],
     conditions: ['all', 'pcos'],
     improvements: ['pms', 'mood', 'skin'],
+    timing: '早餐后',
   },
 };
 
