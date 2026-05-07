@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CycleFlow — 鼠尾草绿预览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --sage: #87A878;
+    --sage-dark: #6d8f60;
+    --sage-light: #eef4eb;
+    --sage-mid: #c8dcc0;
+    --bg: #fcfcf9;
+    --text: #2d2d2a;
+    --text-muted: #888;
+    --border: rgba(0,0,0,0.07);
+    --white: #ffffff;
+    --rose: #e8736a;
+    --rose-bg: #fff0ee;
+    --rose-border: #ffd5cf;
+    --emerald: #5a9e7a;
+    --emerald-bg: #edf7f2;
+    --amber: #c8903a;
+    --amber-bg: #fef8ee;
+    --indigo: #6070b8;
+    --indigo-bg: #f0f2fc;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, sans-serif;
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ── */
+  .header {
+    position: sticky;
+    top: 0;
+    background: rgba(252,252,249,0.85);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 20px 16px;
+    z-index: 10;
+  }
+
+  .header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+
+  .logo {
+    font-family: 'Georgia', serif;
+    font-size: 26px;
+    font-weight: 500;
+    letter-spacing: -0.5px;
+    color: var(--text);
+  }
+
+  .settings-btn {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: white;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+
+  /* Phase card */
+  .phase-card {
+    border-radius: 16px;
+    padding: 16px;
+    border: 1px solid var(--rose-border);
+    background: var(--rose-bg);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+  .phase-card.follicular { background: var(--emerald-bg); border-color: #b8ddc8; }
+  .phase-card.ovulatory  { background: var(--amber-bg);   border-color: #f0d8a8; }
+  .phase-card.luteal     { background: var(--indigo-bg);  border-color: #c8d0e8; }
+
+  .phase-en {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .phase-name {
+    font-family: 'Georgia', serif;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--rose);
+  }
+  .phase-card.follicular .phase-name { color: var(--emerald); }
+  .phase-card.ovulatory  .phase-name { color: var(--amber); }
+  .phase-card.luteal     .phase-name { color: var(--indigo); }
+
+  .phase-desc { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+
+  .day-label { font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: var(--text-muted); margin-bottom: 2px; text-align: right; }
+  .day-num {
+    font-family: 'Georgia', serif;
+    font-size: 40px;
+    font-weight: 300;
+    line-height: 1;
+    color: var(--rose);
+  }
+  .phase-card.follicular .day-num { color: var(--emerald); }
+  .phase-card.ovulatory  .day-num { color: var(--amber); }
+  .phase-card.luteal     .day-num { color: var(--indigo); }
+
+  /* Action buttons */
+  .action-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: all 0.15s;
+  }
+
+  /* 🌿 鼠尾草绿主按钮 */
+  .btn-primary {
+    background: var(--sage);
+    color: white;
+  }
+  .btn-primary:hover { background: var(--sage-dark); }
+
+  .btn-outline {
+    background: white;
+    color: var(--sage);
+    border: 1px solid var(--sage-mid);
+  }
+  .btn-outline:hover { background: var(--sage-light); }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-decoration: underline;
+    flex: none;
+    padding: 8px 0;
+  }
+
+  /* ── MAIN ── */
+  .main {
+    padding: 20px;
+    max-width: 420px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* Module card */
+  .module {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .module-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .module-icon {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: var(--sage);   /* 🌿 鼠尾草绿图标背景 */
+    color: white;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .module-title {
+    font-family: 'Georgia', serif;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.2;
+  }
+  .module-subtitle {
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-top: 1px;
+  }
+
+  .module-body {
+    padding-left: 42px;
+  }
+
+  .text-content {
+    font-size: 13px;
+    color: #555;
+    line-height: 1.7;
+  }
+
+  /* Supplement list */
+  .supplement-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 13px;
+    background: white;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    margin-bottom: 6px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+
+  .check-circle {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid #ddd;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .check-circle.checked {
+    background: var(--sage);      /* 🌿 鼠尾草绿勾选 */
+    border-color: var(--sage);
+  }
+  .check-circle.checked::after {
+    content: '✓';
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .sup-name { font-size: 13px; color: var(--text); }
+  .sup-name.done { color: #bbb; text-decoration: line-through; }
+
+  /* Timing divider */
+  .timing-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 6px;
+  }
+  .timing-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    white-space: nowrap;
+  }
+  .timing-line { flex: 1; height: 1px; background: #e8e8e4; }
+
+  /* Mood selector */
+  .mood-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+  }
+  .mood-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 4px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: white;
+    cursor: pointer;
+    font-size: 18px;
+    gap: 4px;
+  }
+  .mood-btn.active {
+    background: var(--sage);      /* 🌿 鼠尾草绿选中 */
+    border-color: var(--sage);
+  }
+  .mood-label { font-size: 9px; color: var(--text-muted); }
+  .mood-btn.active .mood-label { color: rgba(255,255,255,0.85); }
+
+  /* Weight input */
+  .weight-box {
+    background: white;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    padding: 14px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .weight-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 10px;
+  }
+  .weight-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .weight-input {
+    flex: 1;
+    background: #f8f8f6;
+    border: 1px solid #e0e0d8;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+  }
+  .weight-input:focus { border-color: var(--sage); box-shadow: 0 0 0 3px rgba(135,168,120,0.12); }
+  .weight-unit { font-size: 13px; color: var(--text-muted); }
+  .weight-save {
+    background: var(--sage);    /* 🌿 鼠尾草绿保存按钮 */
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* Settings wizard progress */
+  .progress-bar {
+    display: flex;
+    gap: 4px;
+  }
+  .progress-dot {
+    height: 4px;
+    width: 32px;
+    border-radius: 2px;
+    background: #e0e0d8;
+  }
+  .progress-dot.active {
+    background: var(--sage);    /* 🌿 鼠尾草绿进度条 */
+  }
+
+  /* Annotation overlay */
+  .annotation {
+    position: absolute;
+    right: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: var(--sage);
+    color: white;
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 20px;
+    white-space: nowrap;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  /* Page wrapper */
+  .page-wrapper {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 32px 24px;
+  }
+
+  .page-title {
+    font-family: 'Georgia', serif;
+    font-size: 22px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+  .page-subtitle {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-bottom: 32px;
+  }
+
+  .preview-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  .preview-panel {
+    background: var(--bg);
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+  }
+
+  .panel-label {
+    background: var(--sage-light);
+    color: var(--sage-dark);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--sage-mid);
+  }
+
+  .color-swatch-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+  .swatch {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .swatch-circle {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,0,0,0.08);
+  }
+  .swatch-name { font-size: 10px; color: var(--text-muted); text-align: center; }
+  .swatch-hex { font-size: 9px; color: #aaa; font-family: monospace; }
+
+  .divider { height: 1px; background: var(--border); margin: 20px 0; }
+
+  .section-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="page-wrapper">
+
+  <h1 class="page-title">B · 清透现代 × 鼠尾草绿 <span style="color: var(--sage);">#87A878</span></h1>
+  <p class="page-subtitle">主色调替换预览 — 按钮、图标、勾选、进度条、焦点环全部使用鼠尾草绿，背景保持干净米白</p>
+
+  <!-- Color palette -->
+  <div class="section-label">配色方案</div>
+  <div class="color-swatch-row">
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #87A878;"></div>
+      <div class="swatch-name">鼠尾草绿<br>主色</div>
+      <div class="swatch-hex">#87A878</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #6d8f60;"></div>
+      <div class="swatch-name">深鼠尾草<br>hover</div>
+      <div class="swatch-hex">#6d8f60</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #eef4eb; border: 1px solid #c8dcc0;"></div>
+      <div class="swatch-name">浅鼠尾草<br>背景</div>
+      <div class="swatch-hex">#eef4eb</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #fcfcf9; border: 1px solid #e0e0d8;"></div>
+      <div class="swatch-name">米白<br>页面底色</div>
+      <div class="swatch-hex">#fcfcf9</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #e8736a;"></div>
+      <div class="swatch-name">玫瑰红<br>月经期</div>
+      <div class="swatch-hex">保留原色</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #5a9e7a;"></div>
+      <div class="swatch-name">翠绿<br>卵泡期</div>
+      <div class="swatch-hex">保留原色</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #c8903a;"></div>
+      <div class="swatch-name">琥珀<br>排卵期</div>
+      <div class="swatch-hex">保留原色</div>
+    </div>
+    <div class="swatch">
+      <div class="swatch-circle" style="background: #6070b8;"></div>
+      <div class="swatch-name">靛蓝<br>黄体期</div>
+      <div class="swatch-hex">保留原色</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="preview-grid">
+
+    <!-- Left: Main screen preview -->
+    <div>
+      <div class="section-label">主界面预览</div>
+      <div class="preview-panel">
+        <div class="panel-label">主页 · 月经期</div>
+        <!-- Header -->
+        <div class="header" style="position: relative; padding: 16px;">
+          <div class="header-top">
+            <div class="logo">CycleFlow</div>
+            <div class="settings-btn">⚙</div>
+          </div>
+          <!-- Phase card -->
+          <div class="phase-card">
+            <div>
+              <div class="phase-en">Menstrual</div>
+              <div class="phase-name">月经期</div>
+              <div class="phase-desc">能量最低，适合修复</div>
+            </div>
+            <div>
+              <div class="day-label">Day</div>
+              <div class="day-num">2</div>
+            </div>
+          </div>
+          <!-- Action buttons -->
+          <div class="action-row" style="margin-top: 10px;">
+            <button class="btn btn-outline" style="font-size: 12px;">📅 今天来月经了</button>
+            <button class="btn btn-primary" style="font-size: 12px; flex: none; padding: 10px 14px;">🆘 经期不适</button>
+          </div>
+        </div>
+
+        <!-- Main content -->
+        <div style="padding: 16px; display: flex; flex-direction: column; gap: 20px;">
+
+          <!-- Diet module -->
+          <div class="module">
+            <div class="module-header">
+              <div class="module-icon">🥗</div>
+              <div>
+                <div class="module-title">精准饮食地图</div>
+                <div class="module-subtitle">Cycle Dieting</div>
+              </div>
+            </div>
+            <div class="module-body">
+              <div class="text-content">推荐补铁、暖身食物（姜汤、红肉、菠菜）。</div>
+            </div>
+          </div>
+
+          <!-- Supplement module -->
+          <div class="module">
+            <div class="module-header">
+              <div class="module-icon">💊</div>
+              <div>
+                <div class="module-title">精准补剂清单</div>
+                <div class="module-subtitle">Supplement Stack</div>
+              </div>
+            </div>
+            <div class="module-body">
+              <div class="timing-divider">
+                <span class="timing-label">早餐后</span>
+                <div class="timing-line"></div>
+              </div>
+              <div class="supplement-item">
+                <div class="check-circle checked"></div>
+                <span class="sup-name done">维生素B群</span>
+              </div>
+              <div class="supplement-item">
+                <div class="check-circle"></div>
+                <span class="sup-name">Omega-3</span>
+              </div>
+              <div class="timing-divider">
+                <span class="timing-label">早餐前</span>
+                <div class="timing-line"></div>
+              </div>
+              <div class="supplement-item">
+                <div class="check-circle"></div>
+                <span class="sup-name">铁剂</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mood module -->
+          <div class="module">
+            <div class="module-header">
+              <div class="module-icon">😊</div>
+              <div>
+                <div class="module-title">情绪波动感知</div>
+                <div class="module-subtitle">Emotional Weather</div>
+              </div>
+            </div>
+            <div class="module-body">
+              <div class="mood-grid">
+                <div class="mood-btn"><span>✨</span><span class="mood-label">极佳</span></div>
+                <div class="mood-btn active"><span>😊</span><span class="mood-label">良好</span></div>
+                <div class="mood-btn"><span>😐</span><span class="mood-label">平稳</span></div>
+                <div class="mood-btn"><span>☁️</span><span class="mood-label">低落</span></div>
+                <div class="mood-btn"><span>🌧️</span><span class="mood-label">糟糕</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Weight module -->
+          <div class="module">
+            <div class="module-header">
+              <div class="module-icon">⚡</div>
+              <div>
+                <div class="module-title">动态运动策略</div>
+                <div class="module-subtitle">Adaptive Workout</div>
+              </div>
+            </div>
+            <div class="module-body">
+              <div class="text-content" style="margin-bottom: 10px;">轻度瑜伽、散步、拉伸。避免剧烈运动。</div>
+              <div class="weight-box">
+                <div class="weight-label">今日体重记录（可选）</div>
+                <div class="weight-row">
+                  <input class="weight-input" placeholder="例如 52.5" readonly>
+                  <span class="weight-unit">kg</span>
+                  <button class="weight-save">记录</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Settings + components -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+
+      <div class="section-label">设置页 · 进度条</div>
+      <div class="preview-panel">
+        <div class="panel-label">设置 · 第 1 步 / 共 2 步</div>
+        <div style="padding: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <div style="font-size: 13px; color: var(--sage-dark); background: var(--sage-light); padding: 6px 12px; border-radius: 8px; flex: 1; margin-right: 12px;">基础信息填写中（2/3）</div>
+            <div class="progress-bar">
+              <div class="progress-dot active"></div>
+              <div class="progress-dot"></div>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; font-weight: 500;">上次月经开始日期</div>
+          <div style="background: white; border: 1px solid #e0e0d8; border-radius: 12px; padding: 11px 14px; font-size: 13px; color: var(--text); margin-bottom: 12px;">2026-05-01</div>
+          <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 8px; font-weight: 500;">平均周期长度</div>
+          <div style="background: white; border: 1px solid var(--sage); border-radius: 12px; padding: 11px 14px; font-size: 13px; color: var(--text); margin-bottom: 16px; box-shadow: 0 0 0 3px rgba(135,168,120,0.12);">28 天</div>
+          <button class="btn btn-primary" style="width: 100%; justify-content: center; padding: 13px;">下一步：个性化设置 →</button>
+        </div>
+      </div>
+
+      <div class="section-label">按钮状态</div>
+      <div class="preview-panel">
+        <div class="panel-label">交互元素</div>
+        <div style="padding: 16px; display: flex; flex-direction: column; gap: 8px;">
+          <button class="btn btn-primary" style="width: 100%; justify-content: center;">主按钮 · 鼠尾草绿</button>
+          <button class="btn btn-outline" style="width: 100%; justify-content: center;">次要按钮 · 描边</button>
+          <div style="display: flex; gap: 8px;">
+            <div style="flex: 1; background: var(--sage-light); color: var(--sage-dark); border: 1px solid var(--sage-mid); border-radius: 10px; padding: 8px 12px; font-size: 12px; text-align: center; font-weight: 500;">已选中标签</div>
+            <div style="flex: 1; background: white; color: var(--text-muted); border: 1px solid #e0e0d8; border-radius: 10px; padding: 8px 12px; font-size: 12px; text-align: center;">未选中标签</div>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: white; border: 2px solid var(--sage); border-radius: 12px;">
+            <div style="width: 20px; height: 20px; border-radius: 50%; background: var(--sage); display: flex; align-items: center; justify-content: center; color: white; font-size: 12px; font-weight: 700;">✓</div>
+            <span style="font-size: 13px; color: var(--text);">已选中的特殊状态卡片</span>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: white; border: 1.5px solid #e0e0d8; border-radius: 12px;">
+            <div style="width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #ddd;"></div>
+            <span style="font-size: 13px; color: var(--text-muted);">未选中的特殊状态卡片</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-label">飞书日历按钮</div>
+      <div class="preview-panel">
+        <div class="panel-label">任务处理指南模块</div>
+        <div style="padding: 16px;">
+          <div class="text-content" style="margin-bottom: 12px;">适合内省、独立工作、例行公事。避免高压决策。</div>
+          <button style="display: flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 12px; background: var(--sage-light); color: var(--sage-dark); border: 1px solid var(--sage-mid); font-size: 13px; font-weight: 500; cursor: pointer;">
+            📅 写入今日飞书日历
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div style="margin-top: 32px; padding: 16px; background: var(--sage-light); border-radius: 14px; border: 1px solid var(--sage-mid);">
+    <div style="font-size: 13px; color: var(--sage-dark); font-weight: 600; margin-bottom: 6px;">✅ 变更范围确认</div>
+    <div style="font-size: 12px; color: #5a7a50; line-height: 1.8;">
+      • <strong>主色 #5A5A40（橄榄棕）→ #87A878（鼠尾草绿）</strong>：所有按钮、图标圆圈、勾选框、进度条、焦点环<br>
+      • <strong>hover 色 #4a4a35 → #6d8f60</strong>：按钮悬停状态<br>
+      • <strong>浅色背景 #5A5A40/5、/10、/20 → sage-light #eef4eb</strong>：标签背景、完整度提示框<br>
+      • <strong>保留不变</strong>：月经期玫瑰红、卵泡期翠绿、排卵期琥珀、黄体期靛蓝、页面米白底色<br>
+      • <strong>改动文件</strong>：仅 src/App.tsx（Tailwind 类名替换）+ src/index.css（无需改动）
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

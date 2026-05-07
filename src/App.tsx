@@ -543,14 +543,14 @@ export default function App() {
         {cycleData && (
           <div className="mt-3">
             {periodHistory.some(r => r.date === todayStr) ? (
-              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
+              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm">
                 <Check className="w-4 h-4" />
                 今日经期已记录
               </div>
             ) : (
               <button
                 onClick={handleRecordPeriod}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium hover:bg-rose-100 transition-colors"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm font-medium hover:bg-[#87A878]/20 transition-colors"
               >
                 <Calendar className="w-4 h-4" />
                 今天来月经了
@@ -730,7 +730,7 @@ export default function App() {
                       "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
                       calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
                       calendarStatus === 'error' && "bg-red-100 text-red-700",
-                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#5A5A40]/10 text-[#5A5A40] hover:bg-[#5A5A40]/20",
+                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#87A878]/10 text-[#87A878] hover:bg-[#87A878]/20",
                       calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
                     )}
                   >
@@ -863,7 +863,7 @@ function ModuleCard({ title, subtitle, icon, children }: { title: string, subtit
       className="relative"
     >
       <div className="flex items-center mb-3">
-        <div className="w-8 h-8 rounded-full bg-[#5A5A40] text-white flex items-center justify-center mr-3">
+        <div className="w-8 h-8 rounded-full bg-[#87A878] text-white flex items-center justify-center mr-3">
           {icon}
         </div>
         <div>
@@ -919,10 +919,10 @@ function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWei
           value={val}
           onChange={(e) => setVal(e.target.value)}
           placeholder={currentWeight ? currentWeight.toString() : "可选，例如 52.5"}
-          className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+          className="flex-1 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
         />
         <span className="text-sm text-gray-500">kg</span>
-        <button type="submit" className="bg-[#5A5A40] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#4a4a35] transition-colors">
+        <button type="submit" className="bg-[#87A878] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#6d8f60] transition-colors">
           {currentWeight ? '更新' : '记录'}
         </button>
       </form>
@@ -955,7 +955,7 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
           className={cn(
             "flex flex-col items-center justify-center p-3 rounded-xl border transition-all",
             currentMood === m.value 
-              ? "bg-[#5A5A40] border-[#5A5A40] text-white shadow-md scale-105" 
+              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md scale-105" 
               : "bg-white border-black/5 text-gray-600 hover:bg-gray-50"
           )}
         >
@@ -993,22 +993,23 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
               <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">{timing}</span>
               <div className="flex-1 h-px bg-gray-200"></div>
             </div>
-            <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
               {sups.map((sup) => {
                 const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
                 return (
-                  <label key={sup.key} className="flex items-center p-3 bg-white rounded-xl border border-black/5 shadow-sm cursor-pointer hover:bg-gray-50 transition-colors">
-                    <div className={cn("w-5 h-5 rounded-full border flex items-center justify-center mr-3 transition-colors", isChecked ? "bg-[#5A5A40] border-[#5A5A40]" : "border-gray-300")}>
-                      {isChecked && <Check className="w-3 h-3 text-white" />}
-                    </div>
-                    <span className={cn("text-sm transition-colors", isChecked ? "text-gray-400 line-through" : "text-gray-700")}>{sup.name}</span>
-                    <input
-                      type="checkbox"
-                      className="hidden"
-                      checked={isChecked}
-                      onChange={(e) => onToggle(sup.name, e.target.checked)}
-                    />
-                  </label>
+                  <button
+                    key={sup.key}
+                    onClick={() => onToggle(sup.name, !isChecked)}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-medium transition-all",
+                      isChecked
+                        ? "bg-[#87A878]/15 border-[#87A878]/40 text-[#4a6e3d]"
+                        : "bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+                    )}
+                  >
+                    <span>💊</span>
+                    <span>{sup.name}</span>
+                  </button>
                 );
               })}
             </div>
@@ -1136,8 +1137,8 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         </div>
 
         {/* 完整度提示 */}
-        <div className="mb-5 px-4 py-3 bg-[#5A5A40]/5 rounded-xl flex items-center justify-between">
-          <p className="text-xs text-[#5A5A40] leading-relaxed">{completionText}</p>
+        <div className="mb-5 px-4 py-3 bg-[#87A878]/5 rounded-xl flex items-center justify-between">
+          <p className="text-xs text-[#87A878] leading-relaxed">{completionText}</p>
           <div className="flex gap-1 ml-3 flex-shrink-0">
             {[1, 2].map(s => (
               <div
@@ -1160,7 +1161,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
             </div>
 
@@ -1170,7 +1171,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                 type="number"
                 value={cycleLength}
                 onChange={(e) => setCycleLength(e.target.value)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
             </div>
 
@@ -1182,7 +1183,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                   onClick={() => setAgeInputMode('slider')}
                   className={cn(
                     'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                    ageInputMode === 'slider' ? 'bg-[#5A5A40] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    ageInputMode === 'slider' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   )}
                 >
                   滑动选择
@@ -1192,7 +1193,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                   onClick={() => setAgeInputMode('birthdate')}
                   className={cn(
                     'flex-1 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-                    ageInputMode === 'birthdate' ? 'bg-[#5A5A40] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    ageInputMode === 'birthdate' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   )}
                 >
                   出生日期
@@ -1217,7 +1218,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                     value={birthdate}
                     onChange={(e) => handleBirthdateChange(e.target.value)}
                     max={new Date().toISOString().split('T')[0]}
-                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
                   />
                   {birthdate && (
                     <div className="text-center text-2xl font-serif text-gray-700 mt-2">{age} 岁</div>
@@ -1228,7 +1229,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
 
             <button
               onClick={() => setStep(2)}
-              className="w-full bg-[#5A5A40] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#4a4a35] transition-colors"
+              className="w-full bg-[#87A878] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#6d8f60] transition-colors"
             >
               下一步：个性化设置 →
             </button>
@@ -1242,7 +1243,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
               <label className="block text-sm font-medium text-gray-700 mb-2">我的补剂库</label>
               <div className="flex flex-wrap gap-2 mb-3">
                 {mySupplements.map((sup, idx) => (
-                  <span key={idx} className="bg-[#5A5A40]/10 text-[#5A5A40] px-3 py-1 rounded-full text-sm flex items-center gap-1">
+                  <span key={idx} className="bg-[#87A878]/10 text-[#87A878] px-3 py-1 rounded-full text-sm flex items-center gap-1">
                     {SUPPLEMENT_DATABASE[sup]?.name || sup}
                     <button onClick={() => setMySupplements(mySupplements.filter((_, i) => i !== idx))} className="hover:text-red-600">
                       <X className="w-3 h-3" />
@@ -1260,7 +1261,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                       "text-xs p-2 rounded-lg border transition-colors text-left",
                       mySupplements.includes(key)
                         ? "bg-gray-100 text-gray-400 border-gray-200"
-                        : "bg-white border-gray-200 hover:border-[#5A5A40] hover:bg-[#5A5A40]/5"
+                        : "bg-white border-gray-200 hover:border-[#87A878] hover:bg-[#87A878]/5"
                     )}
                   >
                     {sup.name}
@@ -1305,7 +1306,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
               <select
                 value={fitnessGoal}
                 onChange={(e) => setFitnessGoal(e.target.value as FitnessGoal)}
-                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#5A5A40]/20"
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               >
                 <option value="maintain">保持健康</option>
                 <option value="lose_fat">减脂</option>
@@ -1328,12 +1329,12 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                     onClick={() => setSpecialCondition(condition.value as SpecialCondition)}
                     className={cn(
                       'w-full text-left p-4 rounded-xl border-2 transition-all',
-                      specialCondition === condition.value ? 'border-[#5A5A40] bg-[#5A5A40]/5' : 'border-gray-200 bg-white hover:border-gray-300'
+                      specialCondition === condition.value ? 'border-[#87A878] bg-[#87A878]/5' : 'border-gray-200 bg-white hover:border-gray-300'
                     )}
                   >
                     <div className="flex items-start justify-between mb-2">
                       <h3 className="font-medium text-gray-900">{condition.title}</h3>
-                      <div className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', specialCondition === condition.value ? 'border-[#5A5A40] bg-[#5A5A40]' : 'border-gray-300')}>
+                      <div className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', specialCondition === condition.value ? 'border-[#87A878] bg-[#5A5A40]' : 'border-gray-300')}>
                         {specialCondition === condition.value && <Check className="w-3 h-3 text-white" />}
                       </div>
                     </div>
@@ -1360,7 +1361,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
               </button>
               <button
                 onClick={handleSave}
-                className="flex-[2] bg-[#5A5A40] text-white rounded-xl py-4 font-medium hover:bg-[#4a4a35] transition-colors"
+                className="flex-[2] bg-[#87A878] text-white rounded-xl py-4 font-medium hover:bg-[#6d8f60] transition-colors"
               >
                 保存设置
               </button>
