@@ -137,7 +137,7 @@ export default function App() {
 
     if (last) {
       const interval = Math.round((new Date(today).getTime() - new Date(last.date).getTime()) / (1000 * 60 * 60 * 24));
-      if (interval < 21 || interval > 35) setPeriodAlert({ interval });
+      if (interval < 18 || interval > 40) setPeriodAlert({ interval });
     }
   };
 
@@ -525,21 +525,35 @@ export default function App() {
           </div>
         </div>
         
-        {cycleData && (
-          <div className={cn("p-5 rounded-2xl border transition-colors duration-500", currentPhase.bg, currentPhase.border)}>
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-sm font-medium uppercase tracking-wider opacity-70 mb-1">{currentPhase.enName}</p>
-                <h2 className={cn("text-2xl font-serif font-semibold", currentPhase.color)}>{currentPhase.name}</h2>
-                <p className="text-sm mt-1 opacity-80">{currentPhase.description}</p>
+        {cycleData && (() => {
+          const phaseColors: Record<PhaseKey, string> = {
+            Menstrual: '#F4A7B9',
+            Follicular: '#87A878',
+            Ovulatory: '#F5C842',
+            Luteal: '#9B7EC8',
+          };
+          const phaseColor = phaseColors[currentPhaseKey];
+          return (
+            <motion.div
+              animate={{ opacity: [0.85, 1, 0.85], scale: [1, 1.005, 1] }}
+              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+              className="p-5 rounded-2xl border transition-colors duration-500"
+              style={{ backgroundColor: `${phaseColor}15`, borderColor: `${phaseColor}40` }}
+            >
+              <div className="flex justify-between items-end">
+                <div>
+                  <p className="text-sm font-medium uppercase tracking-wider mb-1" style={{ color: phaseColor, opacity: 0.8 }}>{currentPhase.enName}</p>
+                  <h2 className="text-2xl font-serif font-semibold" style={{ color: phaseColor }}>{currentPhase.name}</h2>
+                  <p className="text-sm mt-1 opacity-80">{currentPhase.description}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs uppercase tracking-widest opacity-60 mb-1">Day</p>
+                  <p className="text-4xl font-serif font-light leading-none" style={{ color: phaseColor }}>{cycleDay}</p>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="text-xs uppercase tracking-widest opacity-60 mb-1">Day</p>
-                <p className={cn("text-4xl font-serif font-light leading-none", currentPhase.color)}>{cycleDay}</p>
-              </div>
-            </div>
-          </div>
-        )}
+            </motion.div>
+          );
+        })()}
         {cycleData && (
           <div className="mt-3">
             {periodHistory.some(r => r.date === todayStr) ? (
@@ -597,7 +611,7 @@ export default function App() {
         {cycleData && (
           <>
             {/* Module A: Cycle Dieting */}
-            <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting">
+            <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting" index={0}>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900">
@@ -606,18 +620,19 @@ export default function App() {
                 </div>
               ) : (
                 <>
-                  <p className="text-sm leading-relaxed text-gray-700">{activeDiet}</p>
+                  <p className="text-sm leading-relaxed text-gray-700 mb-4">{activeDiet}</p>
                   {specialCondition !== 'none' && (
-                    <p className="text-xs text-indigo-600 mt-2 bg-indigo-50 rounded-lg px-3 py-2">
+                    <p className="text-xs text-indigo-600 mb-4 bg-indigo-50 rounded-lg px-3 py-2">
                       {SPECIAL_CONDITIONS[specialCondition].name} 专属建议
                     </p>
                   )}
+                  <MealPlanDisplay phase={currentPhaseKey} />
                 </>
               )}
             </ModuleCard>
 
             {/* Module B: Supplement Stack */}
-            <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack">
+            <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack" index={1}>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900 mb-3">服药期间推荐：</p>
@@ -649,7 +664,7 @@ export default function App() {
             </ModuleCard>
 
             {/* Module C: Emotional Weather */}
-            <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather">
+            <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather" index={2}>
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
               ) : (
@@ -686,24 +701,24 @@ export default function App() {
             </ModuleCard>
 
             {/* Module D: Adaptive Workout */}
-            <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout">
+            <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout" index={3}>
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
               ) : (
                 <>
-                  <p className="text-sm leading-relaxed text-gray-700 mb-2">{activeWorkout}</p>
+                  <WorkoutDisplay phase={currentPhaseKey} />
                   {specialCondition !== 'none' && (
-                    <p className="text-xs text-indigo-600 mb-2 bg-indigo-50 rounded-lg px-3 py-2">
+                    <p className="text-xs text-indigo-600 mt-3 bg-indigo-50 rounded-lg px-3 py-2">
                       {SPECIAL_CONDITIONS[specialCondition].notes}
                     </p>
                   )}
                   {ageWorkoutNote && (
-                    <p className="text-xs text-amber-700 mb-3 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
+                    <p className="text-xs text-amber-700 mt-2 bg-amber-50 rounded-lg px-3 py-2">{ageWorkoutNote}</p>
                   )}
                   {fitnessGoalNote && (
-                    <p className="text-xs text-emerald-700 mb-3 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
+                    <p className="text-xs text-emerald-700 mt-2 bg-emerald-50 rounded-lg px-3 py-2">{fitnessGoalNote}</p>
                   )}
-                  <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm">
+                  <div className="bg-white p-4 rounded-xl border border-black/5 shadow-sm mt-3">
                     <p className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">今日体重记录（可选）</p>
                     <WeightInput
                       currentWeight={weightLogs.find(l => l.date === todayStr)?.weight}
@@ -717,17 +732,17 @@ export default function App() {
             </ModuleCard>
 
             {/* Module E: Task Pilot */}
-            <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot">
+            <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot" index={4}>
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
               ) : (
                 <>
-                  <p className="text-sm leading-relaxed text-gray-700 mb-4">{currentPhase.task}</p>
+                  <TaskPilotDisplay phase={currentPhaseKey} />
                   <button
                     onClick={handleWriteToCalendar}
                     disabled={calendarStatus === 'loading'}
                     className={cn(
-                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all",
+                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all mt-4",
                       calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
                       calendarStatus === 'error' && "bg-red-100 text-red-700",
                       (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#87A878]/10 text-[#87A878] hover:bg-[#87A878]/20",
@@ -745,7 +760,7 @@ export default function App() {
             </ModuleCard>
             {/* Module F: Period History */}
             {periodHistory.length > 0 && (
-              <ModuleCard title="经期记录" icon={<Calendar className="w-5 h-5" />} subtitle="Period History">
+              <ModuleCard title="经期记录" icon={<Calendar className="w-5 h-5" />} subtitle="Period History" index={5}>
                 <div className="space-y-2">
                   {[...periodHistory]
                     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -754,7 +769,7 @@ export default function App() {
                       const interval = next
                         ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
                         : null;
-                      const isAbnormal = interval !== null && (interval < 21 || interval > 35);
+                      const isAbnormal = interval !== null && (interval < 18 || interval > 40);
                       return (
                         <div key={record.id} className="flex items-center justify-between p-3 bg-white rounded-xl border border-black/5 shadow-sm">
                           <span className="text-sm text-gray-700">{record.date}</span>
@@ -770,21 +785,6 @@ export default function App() {
               </ModuleCard>
             )}
 
-            {/* 测试按钮 */}
-            <div className="flex gap-2">
-              <button
-                onClick={() => setPeriodAlert({ interval: 18 })}
-                className="flex-1 text-xs text-gray-400 underline py-2"
-              >
-                测试：周期偏短预警
-              </button>
-              <button
-                onClick={() => setPeriodAlert({ interval: 40 })}
-                className="flex-1 text-xs text-gray-400 underline py-2"
-              >
-                测试：周期偏长预警
-              </button>
-            </div>
           </>
         )}
       </main>
@@ -855,11 +855,12 @@ export default function App() {
 
 // --- Subcomponents ---
 
-function ModuleCard({ title, subtitle, icon, children }: { title: string, subtitle: string, icon: React.ReactNode, children: React.ReactNode }) {
+function ModuleCard({ title, subtitle, icon, children, index = 0 }: { title: string, subtitle: string, icon: React.ReactNode, children: React.ReactNode, index?: number }) {
   return (
-    <motion.section 
-      initial={{ opacity: 0, y: 20 }}
+    <motion.section
+      initial={{ opacity: 0, y: 30 }}
       animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, delay: index * 0.08, ease: [0.25, 0.46, 0.45, 0.94] }}
       className="relative"
     >
       <div className="flex items-center mb-3">
@@ -938,6 +939,8 @@ function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWei
 }
 
 function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelect: (m: MoodLog['mood']) => void }) {
+  const [bouncingMood, setBouncingMood] = useState<string | null>(null);
+
   const moods: { value: MoodLog['mood'], emoji: string, label: string }[] = [
     { value: 'great', emoji: '✨', label: '极佳' },
     { value: 'good', emoji: '😊', label: '良好' },
@@ -946,22 +949,30 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
     { value: 'bad', emoji: '🌧️', label: '糟糕' },
   ];
 
+  const handleSelect = (value: MoodLog['mood']) => {
+    setBouncingMood(value);
+    onSelect(value);
+    setTimeout(() => setBouncingMood(null), 300);
+  };
+
   return (
     <div className="grid grid-cols-5 gap-2">
       {moods.map(m => (
-        <button
+        <motion.button
           key={m.value}
-          onClick={() => onSelect(m.value)}
+          onClick={() => handleSelect(m.value)}
+          animate={bouncingMood === m.value ? { scale: [1, 1.3, 1] } : { scale: 1 }}
+          transition={bouncingMood === m.value ? { duration: 0.3, times: [0, 0.5, 1] } : {}}
           className={cn(
             "flex flex-col items-center justify-center p-3 rounded-xl border transition-all",
-            currentMood === m.value 
-              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md scale-105" 
+            currentMood === m.value
+              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md scale-105"
               : "bg-white border-black/5 text-gray-600 hover:bg-gray-50"
           )}
         >
           <span className="text-xl mb-1">{m.emoji}</span>
           <span className={cn("text-[10px]", currentMood === m.value ? "text-white/90" : "text-gray-400")}>{m.label}</span>
-        </button>
+        </motion.button>
       ))}
     </div>
   );
@@ -973,6 +984,14 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
   todayStr: string,
   onToggle: (supplement: string, checked: boolean) => void
 }) {
+  const supplementEmoji: Record<string, string> = {
+    '维生素D3': '☀️', '肌酸 (3-5g/天)': '⚡', 'Omega-3': '🐟',
+    '铁剂 (甘氨酸铁/羰基铁)': '🩸', '镁片': '🌙', '钙': '🦴',
+    '维生素B群': '🔋', '益生菌': '🦠', '维生素C': '🍊',
+    '锌': '🛡️', '辅酶Q10': '💛', '叶酸': '🌿',
+    '胶原蛋白': '✨', '褪黑素': '😴', '月见草油': '🌸',
+  };
+
   // Group supplements by timing
   const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
   const groupedByTiming = supplements.reduce((acc, sup) => {
@@ -996,20 +1015,35 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
             <div className="flex flex-wrap gap-2">
               {sups.map((sup) => {
                 const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
+                const emoji = supplementEmoji[sup.name] || '💊';
                 return (
-                  <button
+                  <motion.button
                     key={sup.key}
                     onClick={() => onToggle(sup.name, !isChecked)}
+                    whileTap={{ scale: 0.95 }}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-medium transition-all",
+                      "flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all",
                       isChecked
                         ? "bg-[#87A878]/15 border-[#87A878]/40 text-[#4a6e3d]"
                         : "bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
                     )}
                   >
-                    <span>💊</span>
+                    <span className="relative w-6 h-8 flex-shrink-0">
+                      {/* Bottle body */}
+                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-6 rounded-b-md bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500/40 flex items-center justify-center">
+                        <span className="text-[10px]">{emoji}</span>
+                      </span>
+                      {/* Bottle cap with animation */}
+                      <motion.span
+                        animate={isChecked ? { y: 0, rotate: 0 } : { y: -3, rotate: -20 }}
+                        transition={{ type: 'spring', stiffness: 300, damping: 15 }}
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-3.5 h-2 rounded-t-sm bg-gray-100 border border-gray-300"
+                        style={{ originX: 0, originY: 1 }}
+                      />
+                    </span>
                     <span>{sup.name}</span>
-                  </button>
+                    {isChecked && <Check className="w-3.5 h-3.5 text-[#87A878]" />}
+                  </motion.button>
                 );
               })}
             </div>
@@ -1046,6 +1080,166 @@ function MoodInsight({ mood, phase }: { mood: MoodLog['mood'], phase: PhaseKey }
         </div>
       </div>
     </motion.div>
+  );
+}
+
+function TaskPilotDisplay({ phase }: { phase: PhaseKey }) {
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+
+  const taskCards: Record<PhaseKey, { name: string, emoji: string, reason: string }[]> = {
+    Menstrual: [
+      { name: '轻量复盘', emoji: '📋', reason: '能量低谷期适合回顾而非创造，低压反思效率反而更高' },
+      { name: '整理文件', emoji: '🗂️', reason: '机械性整理不需要高认知投入，月经期最友好的产出方式' },
+      { name: '早点休息', emoji: '🌙', reason: '前列腺素让身体在修复，充足睡眠是对下个周期最好的投资' },
+    ],
+    Follicular: [
+      { name: '开启新项目', emoji: '🚀', reason: '雌激素攀升带来冒险意愿和行动力，启动成本此时最低' },
+      { name: '深度学习', emoji: '📚', reason: '卵泡期认知力最强，海马体活跃度峰值，适合吸收新知识' },
+      { name: '创意工作', emoji: '💡', reason: '多巴胺上升激发发散思维，是头脑风暴的黄金窗口' },
+    ],
+    Ovulatory: [
+      { name: '重要会议', emoji: '🤝', reason: '雌激素峰值让语言表达和共情力达到顶峰，说服力最强' },
+      { name: '高风险谈判', emoji: '⚡', reason: '睾酮同步上升带来自信和竞争意识，最不容易怯场' },
+      { name: '社交表现', emoji: '🌟', reason: '面部对称性和声音吸引力在排卵期最高，魅力值拉满' },
+    ],
+    Luteal: [
+      { name: '行政收尾', emoji: '✅', reason: '孕激素让大脑偏好完成而非开始，收尾工作事半功倍' },
+      { name: '文档整理', emoji: '📝', reason: '注意力从发散转为聚焦，细节处理和纠错能力更强' },
+      { name: '复盘总结', emoji: '🔍', reason: '黄体期批判性思维增强，最适合客观审视已完成的工作' },
+    ],
+  };
+
+  const cards = taskCards[phase];
+
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {cards.map((card, idx) => (
+        <motion.button
+          key={card.name}
+          onClick={() => setSelectedIdx(selectedIdx === idx ? null : idx)}
+          whileTap={{ scale: 0.96 }}
+          className={cn(
+            "flex flex-col items-center text-center p-3 rounded-xl border transition-all",
+            selectedIdx === idx
+              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md"
+              : "bg-white border-black/5 text-gray-700 hover:bg-gray-50"
+          )}
+        >
+          <span className="text-2xl mb-1.5">{card.emoji}</span>
+          <span className="text-xs font-medium leading-tight">{card.name}</span>
+        </motion.button>
+      ))}
+      <AnimatePresence>
+        {selectedIdx !== null && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="col-span-3 overflow-hidden"
+          >
+            <p className="text-xs text-gray-600 leading-relaxed bg-gray-50 rounded-xl p-3 mt-1">
+              💡 {cards[selectedIdx].reason}
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function WorkoutDisplay({ phase }: { phase: PhaseKey }) {
+  const workoutPlans: Record<PhaseKey, { name: string, emoji: string, duration: string, note: string }[]> = {
+    Menstrual: [
+      { name: '瑜伽', emoji: '🧘', duration: '20-30 分钟', note: '轻柔伸展放松腰腹' },
+      { name: '散步', emoji: '🚶‍♀️', duration: '15-30 分钟', note: '低强度促进血液循环' },
+      { name: '拉伸', emoji: '🤸', duration: '10-15 分钟', note: '缓解经期肌肉紧张' },
+    ],
+    Follicular: [
+      { name: 'HIIT', emoji: '🏃', duration: '20-30 分钟', note: '代谢率上升，燃脂效率最高' },
+      { name: '跑步', emoji: '🏃‍♀️', duration: '30-45 分钟', note: '雌激素上升，耐力表现佳' },
+      { name: '力量训练', emoji: '🏋️', duration: '40-50 分钟', note: '肌肉合成效率高，适合增肌' },
+    ],
+    Ovulatory: [
+      { name: '力量训练', emoji: '🏋️', duration: '40-60 分钟', note: '激素峰值，力量表现最佳' },
+      { name: '动感单车', emoji: '🚴', duration: '30-45 分钟', note: '高能量输出期' },
+      { name: '团体运动', emoji: '🤾', duration: '45-60 分钟', note: '社交能力巅峰，享受运动' },
+    ],
+    Luteal: [
+      { name: '普拉提', emoji: '🧘‍♀️', duration: '30-40 分钟', note: '稳定核心，避免关节压力' },
+      { name: '力量训练', emoji: '🏋️', duration: '30-40 分钟', note: '中低强度，韧带较松避免冲击' },
+      { name: '游泳', emoji: '🏊', duration: '20-30 分钟', note: '水中运动减轻关节负担' },
+    ],
+  };
+
+  const items = workoutPlans[phase];
+
+  return (
+    <div className="grid gap-2">
+      {items.map(item => (
+        <div key={item.name + item.emoji} className="flex items-center gap-3 bg-white rounded-xl border border-black/5 shadow-sm p-3">
+          <span className="text-2xl w-10 h-10 flex items-center justify-center bg-gray-50 rounded-lg flex-shrink-0">{item.emoji}</span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-gray-800">{item.name}</span>
+              <span className="text-xs bg-[#87A878]/10 text-[#4a6e3d] px-2 py-0.5 rounded-full">{item.duration}</span>
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">{item.note}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
+  const mealPlans: Record<PhaseKey, {
+    breakfast: { items: string[], reason: string },
+    lunch: { items: string[], reason: string },
+    dinner: { items: string[], reason: string },
+  }> = {
+    Menstrual: {
+      breakfast: { items: ['🥣 红糖姜枣粥', '🥚 水煮蛋', '🫐 蓝莓'], reason: '姜和红糖温经散寒，鸡蛋补充优质蛋白，蓝莓抗氧化减轻炎症反应' },
+      lunch: { items: ['🥩 番茄炖牛腩', '🥬 蒜蓉菠菜', '🍚 糙米饭'], reason: '红肉补铁弥补经期流失，菠菜富含叶酸和铁，番茄维C促进铁吸收' },
+      dinner: { items: ['🐟 清蒸鲈鱼', '🥦 西兰花', '🍠 蒸红薯'], reason: '鱼类易消化且富含Omega-3抗炎，红薯稳定血糖，减少经期疲劳' },
+    },
+    Follicular: {
+      breakfast: { items: ['🥗 牛油果吐司', '🥚 煎蛋', '🍊 鲜橙汁'], reason: '卵泡期雌激素上升，高蛋白帮助肌肉修复，牛油果健康脂肪支持激素合成' },
+      lunch: { items: ['🍗 鸡胸肉沙拉', '🥒 黄瓜', '🫘 鹰嘴豆'], reason: '高蛋白低脂搭配利用卵泡期高代谢率，发酵豆类改善肠道菌群多样性' },
+      dinner: { items: ['🍣 三文鱼刺身', '🥬 凉拌海带', '🍜 荞麦面'], reason: '三文鱼DHA支持大脑创造力高峰，海带碘元素调节甲状腺功能' },
+    },
+    Ovulatory: {
+      breakfast: { items: ['🫐 希腊酸奶碗', '🥜 坚果', '🍓 草莓'], reason: '排卵期需要抗炎饮食，酸奶益生菌维护肠道屏障，浆果花青素抗氧化' },
+      lunch: { items: ['🐟 香煎三文鱼', '🥑 牛油果', '🥗 混合蔬菜沙拉'], reason: '排卵期雌激素达峰，Omega-3和健康脂肪帮助维持激素平衡' },
+      dinner: { items: ['🍤 蒜蓉虾仁', '🥦 芦笋', '🌽 玉米'], reason: '虾仁锌元素支持排卵，芦笋叶酸丰富，高纤维助代谢废物排出' },
+    },
+    Luteal: {
+      breakfast: { items: ['🥣 燕麦粥', '🍌 香蕉', '🥜 杏仁'], reason: '复合碳水稳定血糖防暴食，香蕉色氨酸帮助合成血清素，改善黄体期情绪' },
+      lunch: { items: ['🍠 烤红薯', '🥚 卤蛋', '🥬 炒时蔬'], reason: '红薯B6帮助孕激素代谢，优质蛋白维持饱腹感，减少黄体期嗜甜冲动' },
+      dinner: { items: ['🐔 香菇鸡汤', '🥕 胡萝卜', '🍚 小米粥'], reason: '温热食物安抚黄体期身体，镁含量丰富的小米改善睡眠质量' },
+    },
+  };
+
+  const plan = mealPlans[phase];
+  const meals = [
+    { label: '🌅 早餐', data: plan.breakfast },
+    { label: '☀️ 午餐', data: plan.lunch },
+    { label: '🌙 晚餐', data: plan.dinner },
+  ];
+
+  return (
+    <div className="space-y-3">
+      {meals.map(meal => (
+        <div key={meal.label} className="bg-white rounded-xl border border-black/5 shadow-sm p-4">
+          <p className="text-sm font-medium text-gray-800 mb-2">{meal.label}</p>
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {meal.data.items.map(item => (
+              <span key={item} className="text-sm bg-gray-50 rounded-lg px-2.5 py-1 text-gray-700">{item}</span>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed italic">💡 {meal.data.reason}</p>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1404,7 +1598,7 @@ function AlertModal({ title, message, onClose }: { title: string, message: strin
 }
 
 function PeriodAlertModal({ interval, onClose }: { interval: number, onClose: () => void }) {
-  const isShort = interval < 21;
+  const isShort = interval < 18;
   const title = isShort ? `间隔仅 ${interval} 天，周期偏短` : `间隔 ${interval} 天，周期偏长`;
 
   const reasons = isShort
