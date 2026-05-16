@@ -4,12 +4,31 @@ export type SpecialCondition = 'none' | 'pcos' | 'endometriosis' | 'perimenopaus
 
 export type FitnessGoal = 'maintain' | 'lose_fat' | 'build_muscle';
 
+export type BestieType = 'faze' | 'trehole' | 'bailang';
+
+export interface PMSChatMessage {
+  id: string;
+  role: 'user' | 'bestie';
+  content: string;
+  bestieType?: BestieType; // which bestie replied (for group mode)
+  timestamp: string;
+}
+
+export interface PMSChatSession {
+  date: string; // YYYY-MM-DD, session date
+  selectedBesties: BestieType[];
+  messages: PMSChatMessage[];
+  turnCount: number; // counts user turns (max 30/day)
+  isGroupMode: boolean;
+}
+
 export interface UserProfile {
   age?: number;
   specialCondition: SpecialCondition;
   fitnessGoal: FitnessGoal;
   mySupplements: string[]; // User's existing supplement inventory
   improvementGoals: string[]; // What they want to improve (e.g., 'sleep', 'mood', 'energy')
+  pmsEnabled?: boolean;
 }
 
 export interface CycleData {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState } from './types';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
@@ -27,6 +27,12 @@ export default function App() {
   const [showSOSLevel, setShowSOSLevel] = useState(false);
   const [sosLevel, setSOSLevel] = useState<1 | 2 | 3 | null>(null);
   const [sosDismissedToday, setSosDismissedToday] = useState(false);
+
+  // PMS Bestie state
+  const [showPMSPrompt, setShowPMSPrompt] = useState(false);
+  const [showPMSSelect, setShowPMSSelect] = useState(false);
+  const [pmsSession, setPmsSession] = useState<PMSChatSession | null>(null);
+  const [showPMSChat, setShowPMSChat] = useState(false);
 
   useEffect(() => {
     // Load data from local storage
@@ -55,6 +61,13 @@ export default function App() {
     const sosDismissedDate = localStorage.getItem('sosDismissedDate');
     const todayStr = new Date().toDateString();
     if (sosDismissedDate === todayStr) setSosDismissedToday(true);
+
+    // Load existing PMS chat session for today
+    const todayDateStr = new Date().toISOString().split('T')[0];
+    const existingPmsSession = localStorage.getItem(`pmsChatSession_${todayDateStr}`);
+    if (existingPmsSession) {
+      setPmsSession(JSON.parse(existingPmsSession));
+    }
   }, []);
 
   const saveCycleData = (data: CycleData) => {
@@ -277,6 +290,24 @@ export default function App() {
 
     // Logic: Check for 3 consecutive luteal phases with low mood
     checkPMSWarning(newLogs);
+
+    // PMS Bestie trigger logic
+    checkPMSBestieTrigger(mood);
+  };
+
+  const checkPMSBestieTrigger = (mood: MoodLog['mood']) => {
+    if (!cycleData) return;
+    const pmsEnabled = cycleData.profile?.pmsEnabled;
+    if (!pmsEnabled) return;
+    if (mood !== 'low' && mood !== 'bad') return;
+    if (currentPhaseKey !== 'Luteal') return;
+    if (cycleDay < cycleData.cycleLength - 7) return;
+
+    const pmsPromptDate = localStorage.getItem('pmsPromptDate');
+    if (pmsPromptDate === todayStr) return;
+
+    localStorage.setItem('pmsPromptDate', todayStr);
+    setShowPMSPrompt(true);
   };
 
   const checkPMSWarning = (logs: MoodLog[]) => {
@@ -580,6 +611,14 @@ export default function App() {
             🆘 经期不适？点这里
           </button>
         )}
+        {cycleData && pmsSession && pmsSession.date === todayStr && (
+          <button
+            onClick={() => setShowPMSChat(true)}
+            className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm font-medium hover:bg-[#87A878]/20 transition-colors"
+          >
+            💬 找搭子继续聊
+          </button>
+        )}
         {cycleData && !interventionState && (
           <button
             onClick={() => setShowEventDateModal(true)}
@@ -848,6 +887,61 @@ export default function App() {
         {sosLevel === 1 && <SOSLevel1Modal />}
         {sosLevel === 2 && <SOSLevel2Modal />}
         {sosLevel === 3 && <SOSLevel3Modal />}
+      </AnimatePresence>
+
+      {/* PMS Bestie Modals */}
+      <AnimatePresence>
+        {showPMSPrompt && (
+          <PMSBestiePromptModal
+            onClose={() => setShowPMSPrompt(false)}
+            onConfirm={() => {
+              setShowPMSPrompt(false);
+              setShowPMSSelect(true);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showPMSSelect && (
+          <PMSBestieSelectModal
+            onClose={() => setShowPMSSelect(false)}
+            onConfirm={(besties) => {
+              setShowPMSSelect(false);
+              const sessionKey = `pmsChatSession_${todayStr}`;
+              const existingRaw = localStorage.getItem(sessionKey);
+              if (existingRaw) {
+                const existing: PMSChatSession = JSON.parse(existingRaw);
+                setPmsSession(existing);
+              } else {
+                const newSession: PMSChatSession = {
+                  date: todayStr,
+                  selectedBesties: besties,
+                  messages: [],
+                  turnCount: 0,
+                  isGroupMode: besties.length > 1,
+                };
+                setPmsSession(newSession);
+                localStorage.setItem(sessionKey, JSON.stringify(newSession));
+              }
+              setShowPMSChat(true);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showPMSChat && pmsSession && (
+          <PMSChatModal
+            session={pmsSession}
+            todayStr={todayStr}
+            onClose={() => setShowPMSChat(false)}
+            onSessionUpdate={(updated) => {
+              setPmsSession(updated);
+              localStorage.setItem(`pmsChatSession_${todayStr}`, JSON.stringify(updated));
+            }}
+          />
+        )}
       </AnimatePresence>
     </div>
   );
@@ -1253,6 +1347,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
   const [fitnessGoal, setFitnessGoal] = useState<FitnessGoal>(initialData?.profile?.fitnessGoal || 'maintain');
   const [mySupplements, setMySupplements] = useState<string[]>(initialData?.profile?.mySupplements || []);
   const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
+  const [pmsEnabled, setPmsEnabled] = useState<boolean>(initialData?.profile?.pmsEnabled ?? false);
   const [step, setStep] = useState<1 | 2>(1);
 
   const calculateAgeFromBirthdate = (bd: string) => {
@@ -1303,6 +1398,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         fitnessGoal,
         mySupplements,
         improvementGoals,
+        pmsEnabled,
       },
     });
   };
@@ -1506,6 +1602,36 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                 <option value="lose_fat">减脂</option>
                 <option value="build_muscle">增肌</option>
               </select>
+            </div>
+
+            {/* PMS 关怀模式 */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700">PMS 关怀模式</label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPmsEnabled(!pmsEnabled)}
+                  className={cn(
+                    "relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none",
+                    pmsEnabled ? "bg-[#87A878]" : "bg-gray-200"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform",
+                      pmsEnabled ? "translate-x-6" : "translate-x-1"
+                    )}
+                  />
+                </button>
+              </div>
+              <p className="text-xs text-gray-500 leading-relaxed mb-1">
+                开启后，系统会在识别到你可能处于 PMS 时期时，询问是否需要 AI 陪伴搭子。
+              </p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                常见 PMS 症状：情绪波动、焦虑、烦躁、失眠、灾难化思维等。
+              </p>
             </div>
 
             <div>
@@ -1749,6 +1875,450 @@ function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string
         </div>
         <p className="text-xs text-gray-400 text-center">建议提前咨询医生或药师确认适合你的方案</p>
       </motion.div>
+    </motion.div>
+  );
+}
+
+// ── PMS Bestie Modal Components ──────────────────────────────────────────────
+
+function PMSBestiePromptModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl"
+      >
+        <div className="text-center mb-5">
+          <div className="text-4xl mb-3">🌿</div>
+          <h3 className="text-xl font-serif font-medium mb-2">今天感觉不太好？</h3>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            我们注意到你可能正在经历 PMS 时期。要不要找个搭子陪你度过这几天？
+          </p>
+        </div>
+        <div className="space-y-3">
+          <button
+            onClick={onConfirm}
+            className="w-full bg-[#87A878] text-white rounded-xl py-3 font-medium hover:bg-[#6d8f60] transition-colors"
+          >
+            好，我想要搭子
+          </button>
+          <button
+            onClick={onClose}
+            className="w-full bg-gray-100 text-gray-600 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            不用了，谢谢
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function PMSBestieSelectModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: (besties: BestieType[]) => void }) {
+  const [selected, setSelected] = useState<BestieType[]>([]);
+
+  const besties: { type: BestieType; emoji: string; name: string; desc: string }[] = [
+    {
+      type: 'faze',
+      emoji: '🔥',
+      name: '发疯 Bestie',
+      desc: '今天有人惹你了？还是就是莫名想炸？没关系，我陪你骂。不讲道理，不叫你冷静，不分析对错。',
+    },
+    {
+      type: 'trehole',
+      emoji: '🌊',
+      name: '树洞 Bestie',
+      desc: '说不清楚也可以说。你不需要把情绪整理好再开口。我就在这里，认真听你说每一句话。',
+    },
+    {
+      type: 'bailang',
+      emoji: '🌿',
+      name: '摆烂 Bestie',
+      desc: '什么都不想做？太好了，我也是。今天不振作，不打鸡血，不谈明天。就陪你一起躺着。',
+    },
+  ];
+
+  const toggle = (type: BestieType) => {
+    setSelected((prev) =>
+      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]
+    );
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex justify-between items-center mb-2">
+          <h2 className="text-xl font-serif font-medium">选择你的搭子</h2>
+          <button onClick={onClose} className="p-2 bg-gray-100 rounded-full">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-xs text-gray-400 mb-5">情绪太复杂？可以多选，我们都陪着你</p>
+
+        <div className="space-y-3 mb-5">
+          {besties.map((b) => {
+            const isSelected = selected.includes(b.type);
+            return (
+              <motion.button
+                key={b.type}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => toggle(b.type)}
+                className={cn(
+                  'w-full text-left p-4 rounded-2xl border-2 transition-all',
+                  isSelected ? 'border-[#87A878] bg-[#87A878]/8' : 'border-gray-200 bg-white hover:border-gray-300'
+                )}
+              >
+                <div className="flex items-start gap-3">
+                  <span className="text-2xl flex-shrink-0">{b.emoji}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between mb-1">
+                      <p className="font-medium text-gray-900">{b.name}</p>
+                      <div
+                        className={cn(
+                          'w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0',
+                          isSelected ? 'border-[#87A878] bg-[#5A5A40]' : 'border-gray-300'
+                        )}
+                      >
+                        {isSelected && <Check className="w-3 h-3 text-white" />}
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-600 leading-relaxed">{b.desc}</p>
+                  </div>
+                </div>
+              </motion.button>
+            );
+          })}
+        </div>
+
+        <p className="text-xs text-gray-400 text-center mb-4">
+          这里是 3 种 AI 陪伴设定，不是真人，但我们认真在这里
+        </p>
+
+        <button
+          disabled={selected.length === 0}
+          onClick={() => onConfirm(selected)}
+          className={cn(
+            'w-full rounded-xl py-4 font-medium transition-colors',
+            selected.length > 0
+              ? 'bg-[#87A878] text-white hover:bg-[#6d8f60]'
+              : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+          )}
+        >
+          开始陪伴
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+// Bestie display name helper
+function getBestieName(type: BestieType): string {
+  const names: Record<BestieType, string> = {
+    faze: '发疯 Bestie 🔥',
+    trehole: '树洞 Bestie 🌊',
+    bailang: '摆烂 Bestie 🌿',
+  };
+  return names[type];
+}
+
+function PMSChatModal({
+  session,
+  todayStr,
+  onClose,
+  onSessionUpdate,
+}: {
+  session: PMSChatSession;
+  todayStr: string;
+  onClose: () => void;
+  onSessionUpdate: (updated: PMSChatSession) => void;
+}) {
+  const [inputText, setInputText] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [showResources, setShowResources] = useState(false);
+  const messagesEndRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
+
+  const isMaxTurns = session.turnCount >= 30;
+
+  // Auto-scroll to bottom when messages change
+  React.useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [session.messages, isLoading]);
+
+  // Send opening message if session is brand new
+  React.useEffect(() => {
+    if (session.messages.length === 0 && !isLoading) {
+      sendOpeningMessage();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pickRandomBestie = (): BestieType => {
+    const { selectedBesties } = session;
+    return selectedBesties[Math.floor(Math.random() * selectedBesties.length)];
+  };
+
+  const sendOpeningMessage = async () => {
+    const currentBestie = pickRandomBestie();
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/pms-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bestieType: currentBestie,
+          messages: [],
+          turnCount: session.turnCount,
+        }),
+      });
+      const data = await res.json() as { ok: boolean; content?: string; error?: string };
+      if (data.ok && data.content) {
+        const bestieMsg: PMSChatMessage = {
+          id: Date.now().toString(),
+          role: 'bestie',
+          content: data.content,
+          bestieType: currentBestie,
+          timestamp: new Date().toISOString(),
+        };
+        const updated: PMSChatSession = {
+          ...session,
+          messages: [bestieMsg],
+        };
+        onSessionUpdate(updated);
+      }
+    } catch {
+      // silently fail on opening message
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSend = async () => {
+    const text = inputText.trim();
+    if (!text || isLoading || isMaxTurns) return;
+
+    const userMsg: PMSChatMessage = {
+      id: Date.now().toString(),
+      role: 'user',
+      content: text,
+      timestamp: new Date().toISOString(),
+    };
+
+    const currentBestie = pickRandomBestie();
+    const newTurnCount = session.turnCount + 1;
+
+    const sessionWithUser: PMSChatSession = {
+      ...session,
+      messages: [...session.messages, userMsg],
+      turnCount: newTurnCount,
+    };
+    onSessionUpdate(sessionWithUser);
+    setInputText('');
+    setIsLoading(true);
+
+    try {
+      const apiMessages = sessionWithUser.messages.map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content,
+      }));
+
+      const res = await fetch('/api/pms-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bestieType: currentBestie,
+          messages: apiMessages,
+          turnCount: newTurnCount,
+        }),
+      });
+      const data = await res.json() as { ok: boolean; content?: string; error?: string };
+      if (data.ok && data.content) {
+        const bestieMsg: PMSChatMessage = {
+          id: (Date.now() + 1).toString(),
+          role: 'bestie',
+          content: data.content,
+          bestieType: currentBestie,
+          timestamp: new Date().toISOString(),
+        };
+        const finalSession: PMSChatSession = {
+          ...sessionWithUser,
+          messages: [...sessionWithUser.messages, bestieMsg],
+        };
+        onSessionUpdate(finalSession);
+      }
+    } catch {
+      // ignore network errors silently
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  const headerTitle =
+    session.selectedBesties.length === 1
+      ? getBestieName(session.selectedBesties[0])
+      : session.selectedBesties.map((b) => getBestieName(b)).join(' · ');
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex flex-col bg-[#fcfcf9]"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-5 pt-12 pb-4 border-b border-black/5 bg-[#fcfcf9]/90 backdrop-blur-sm">
+        <div>
+          <h2 className="font-serif text-lg font-medium leading-tight">{headerTitle}</h2>
+          <p className="text-xs text-gray-400 mt-0.5">今天已聊 {session.turnCount}/30 轮</p>
+        </div>
+        <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {session.messages.map((msg) => {
+          const isUser = msg.role === 'user';
+          return (
+            <div key={msg.id} className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
+              <div className={cn('max-w-[80%]', isUser ? '' : 'flex flex-col items-start')}>
+                {!isUser && msg.bestieType && session.isGroupMode && (
+                  <span className="text-[10px] text-gray-400 mb-1 px-1">
+                    {getBestieName(msg.bestieType)}
+                  </span>
+                )}
+                <div
+                  className={cn(
+                    'px-4 py-3 rounded-2xl text-sm leading-relaxed',
+                    isUser
+                      ? 'bg-[#87A878] text-white rounded-tr-sm'
+                      : 'bg-white border border-black/5 shadow-sm text-gray-800 rounded-tl-sm'
+                  )}
+                >
+                  {msg.content}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Loading indicator */}
+        {isLoading && (
+          <div className="flex justify-start">
+            <div className="bg-white border border-black/5 shadow-sm rounded-2xl rounded-tl-sm px-4 py-3">
+              <div className="flex gap-1 items-center h-4">
+                {[0, 1, 2].map((i) => (
+                  <motion.div
+                    key={i}
+                    className="w-1.5 h-1.5 rounded-full bg-gray-400"
+                    animate={{ y: [0, -4, 0] }}
+                    transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Max turns reached */}
+        {isMaxTurns && (
+          <div className="text-center py-4">
+            <p className="text-sm text-gray-400">今天聊了很多，先去休息一下，明天我还在 🌿</p>
+          </div>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Safety Resources Footer */}
+      <div className="px-4 pb-2">
+        <button
+          onClick={() => setShowResources(!showResources)}
+          className="w-full text-center text-xs text-gray-400 hover:text-gray-500 transition-colors py-1"
+        >
+          如果你现在感觉很不好 → 这里有一些支持资源
+        </button>
+        <AnimatePresence>
+          {showResources && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 mt-1 space-y-1">
+                <p className="text-xs text-amber-800">全国心理援助热线：400-161-9995</p>
+                <p className="text-xs text-amber-800">北京心理危机热线：010-82951332</p>
+                <p className="text-xs text-amber-700 mt-1 italic">或者告诉一个你信任的人，你现在的状态</p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Input area */}
+      <div className="px-4 pb-8 pt-2 border-t border-black/5 bg-[#fcfcf9]">
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={inputRef}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={isMaxTurns || isLoading}
+            placeholder={isMaxTurns ? '今天先休息一下 🌿' : '说点什么…'}
+            rows={1}
+            className="flex-1 bg-white border border-gray-200 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20 resize-none leading-relaxed disabled:bg-gray-50 disabled:text-gray-400"
+            style={{ minHeight: '44px', maxHeight: '120px' }}
+            onInput={(e) => {
+              const target = e.target as HTMLTextAreaElement;
+              target.style.height = 'auto';
+              target.style.height = Math.min(target.scrollHeight, 120) + 'px';
+            }}
+          />
+          <motion.button
+            whileTap={{ scale: 0.92 }}
+            onClick={handleSend}
+            disabled={!inputText.trim() || isLoading || isMaxTurns}
+            className={cn(
+              'w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-colors',
+              inputText.trim() && !isLoading && !isMaxTurns
+                ? 'bg-[#87A878] text-white hover:bg-[#6d8f60]'
+                : 'bg-gray-100 text-gray-300'
+            )}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
+            </svg>
+          </motion.button>
+        </div>
+      </div>
     </motion.div>
   );
 }
