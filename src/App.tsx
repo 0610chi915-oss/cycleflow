@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
@@ -9,7 +9,6 @@ import { cn } from './lib/utils';
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [calendarStatus, setCalendarStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   
   // Logs
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
@@ -29,10 +28,12 @@ export default function App() {
   const [sosDismissedToday, setSosDismissedToday] = useState(false);
 
   // PMS Bestie state
+  const [showCelebration, setShowCelebration] = useState(false);
   const [showPMSPrompt, setShowPMSPrompt] = useState(false);
   const [showPMSSelect, setShowPMSSelect] = useState(false);
   const [pmsSession, setPmsSession] = useState<PMSChatSession | null>(null);
   const [showPMSChat, setShowPMSChat] = useState(false);
+  const [isChangingBestie, setIsChangingBestie] = useState(false);
 
   useEffect(() => {
     // Load data from local storage
@@ -134,6 +135,16 @@ export default function App() {
   const handleRecordPeriod = () => {
     const today = formatDate(new Date());
     if (periodHistory.some(r => r.date === today)) return;
+
+    // 庆祝检测：在更新 startDate 之前，用旧数据判断是否落在预测窗口 ±2 天内
+    if (cycleData) {
+      const predicted = new Date(cycleData.startDate);
+      predicted.setDate(predicted.getDate() + cycleData.cycleLength);
+      const diffDays = Math.abs(Math.round(
+        (new Date(today).getTime() - predicted.getTime()) / (1000 * 60 * 60 * 24)
+      ));
+      if (diffDays <= 2) setShowCelebration(true);
+    }
 
     const sorted = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const last = sorted[0];
@@ -333,28 +344,6 @@ export default function App() {
     }
     setSupplementLogs(newLogs);
     localStorage.setItem('supplementLogs', JSON.stringify(newLogs));
-  };
-
-  const handleWriteToCalendar = async () => {
-    if (!cycleData) return;
-    setCalendarStatus('loading');
-    try {
-      const res = await fetch('/api/calendar/today-advice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phaseName: currentPhase.name,
-          cycleDay,
-          advice: currentPhase.task,
-          shortAdvice: currentPhase.shortAdvice,
-        }),
-      });
-      const data = await res.json();
-      setCalendarStatus(data.ok ? 'success' : 'error');
-    } catch {
-      setCalendarStatus('error');
-    }
-    setTimeout(() => setCalendarStatus('idle'), 3000);
   };
 
   const dismissSOSForToday = () => {
@@ -775,26 +764,7 @@ export default function App() {
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
               ) : (
-                <>
-                  <TaskPilotDisplay phase={currentPhaseKey} />
-                  <button
-                    onClick={handleWriteToCalendar}
-                    disabled={calendarStatus === 'loading'}
-                    className={cn(
-                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all mt-4",
-                      calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
-                      calendarStatus === 'error' && "bg-red-100 text-red-700",
-                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#87A878]/10 text-[#87A878] hover:bg-[#87A878]/20",
-                      calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
-                    )}
-                  >
-                    <CalendarPlus className="w-4 h-4" />
-                    {calendarStatus === 'loading' && '写入中…'}
-                    {calendarStatus === 'success' && '已写入飞书日历'}
-                    {calendarStatus === 'error' && '写入失败，请重试'}
-                    {calendarStatus === 'idle' && '写入今日飞书日历'}
-                  </button>
-                </>
+                <TaskPilotDisplay phase={currentPhaseKey} />
               )}
             </ModuleCard>
             {/* Module F: Period History */}
@@ -860,6 +830,13 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Celebration Modal */}
+      <AnimatePresence>
+        {showCelebration && (
+          <CelebrationModal onClose={() => setShowCelebration(false)} />
+        )}
+      </AnimatePresence>
+
       {/* Event Date Modal */}
       <AnimatePresence>
         {showEventDateModal && (
@@ -909,20 +886,34 @@ export default function App() {
             onConfirm={(besties) => {
               setShowPMSSelect(false);
               const sessionKey = `pmsChatSession_${todayStr}`;
-              const existingRaw = localStorage.getItem(sessionKey);
-              if (existingRaw) {
-                const existing: PMSChatSession = JSON.parse(existingRaw);
-                setPmsSession(existing);
-              } else {
-                const newSession: PMSChatSession = {
-                  date: todayStr,
+              if (isChangingBestie && pmsSession) {
+                // 换搭子：保留轮数，清空消息，换新搭子
+                const updatedSession: PMSChatSession = {
+                  ...pmsSession,
                   selectedBesties: besties,
                   messages: [],
-                  turnCount: 0,
                   isGroupMode: besties.length > 1,
                 };
-                setPmsSession(newSession);
-                localStorage.setItem(sessionKey, JSON.stringify(newSession));
+                setPmsSession(updatedSession);
+                localStorage.setItem(sessionKey, JSON.stringify(updatedSession));
+                setIsChangingBestie(false);
+              } else {
+                // 首次选搭子
+                const existingRaw = localStorage.getItem(sessionKey);
+                if (existingRaw) {
+                  const existing: PMSChatSession = JSON.parse(existingRaw);
+                  setPmsSession(existing);
+                } else {
+                  const newSession: PMSChatSession = {
+                    date: todayStr,
+                    selectedBesties: besties,
+                    messages: [],
+                    turnCount: 0,
+                    isGroupMode: besties.length > 1,
+                  };
+                  setPmsSession(newSession);
+                  localStorage.setItem(sessionKey, JSON.stringify(newSession));
+                }
               }
               setShowPMSChat(true);
             }}
@@ -936,6 +927,11 @@ export default function App() {
             session={pmsSession}
             todayStr={todayStr}
             onClose={() => setShowPMSChat(false)}
+            onChangeBestie={() => {
+              setShowPMSChat(false);
+              setIsChangingBestie(true);
+              setShowPMSSelect(true);
+            }}
             onSessionUpdate={(updated) => {
               setPmsSession(updated);
               localStorage.setItem(`pmsChatSession_${todayStr}`, JSON.stringify(updated));
@@ -1879,6 +1875,51 @@ function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string
   );
 }
 
+// ── Celebration Modal ─────────────────────────────────────────────────────────
+
+const CELEBRATION_MESSAGES = [
+  '新的周期，新的开始，辛苦啦我的身体。',
+  '欢迎回来🩸 这不是考核日，是身体在和你打招呼。',
+  '月经来访日，给认真生活的你和身体都点个赞。',
+  '今天先温柔一点点，你已经很棒了。',
+  '身体在按自己的节奏前进，这就很好。',
+  '周期更新成功✨ 我们继续按你的节奏来。',
+];
+
+function CelebrationModal({ onClose }: { onClose: () => void }) {
+  const msg = CELEBRATION_MESSAGES[Math.floor(Math.random() * CELEBRATION_MESSAGES.length)];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0, y: 20 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-7 shadow-2xl text-center"
+      >
+        <div className="text-4xl mb-4">🌸</div>
+        <p className="text-lg font-serif font-medium text-gray-800 leading-relaxed mb-4">
+          {msg}
+        </p>
+        <p className="text-xs text-gray-400 leading-relaxed mb-6 bg-rose-50 rounded-xl px-4 py-3">
+          周期有波动很常见，28天只是参考，不是唯一标准。
+        </p>
+        <button
+          onClick={onClose}
+          className="w-full bg-[#F4A7B9]/20 text-[#c47a8a] rounded-xl py-3 font-medium hover:bg-[#F4A7B9]/30 transition-colors"
+        >
+          谢谢，我知道了 🌿
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 // ── PMS Bestie Modal Components ──────────────────────────────────────────────
 
 function PMSBestiePromptModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
@@ -2043,11 +2084,13 @@ function PMSChatModal({
   session,
   todayStr,
   onClose,
+  onChangeBestie,
   onSessionUpdate,
 }: {
   session: PMSChatSession;
   todayStr: string;
   onClose: () => void;
+  onChangeBestie: () => void;
   onSessionUpdate: (updated: PMSChatSession) => void;
 }) {
   const [inputText, setInputText] = useState('');
@@ -2197,9 +2240,17 @@ function PMSChatModal({
           <h2 className="font-serif text-lg font-medium leading-tight">{headerTitle}</h2>
           <p className="text-xs text-gray-400 mt-0.5">今天已聊 {session.turnCount}/30 轮</p>
         </div>
-        <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors">
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onChangeBestie}
+            className="text-xs text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors"
+          >
+            换搭子
+          </button>
+          <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Messages */}
