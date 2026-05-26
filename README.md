@@ -1,6 +1,6 @@
 # CycleFlow
 
-CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目：前端根据用户的周期、阶段、特殊状态与目标，生成饮食 / 补剂 / 情绪 / 运动 / 工作建议；后端目前只承担 PMS Bestie AI 对话和飞书日历事件写入能力。
+CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目：前端根据用户的周期、阶段、特殊状态与目标，生成饮食 / 补剂 / 情绪 / 运动 / 工作建议；后端目前只承担 PMS Bestie AI 对话能力。
 
 这个 README 的目标不是营销，而是**给接手的前端同学一个真实可用的交接说明**：看完即可知道项目现在能做什么、代码在哪、哪些地方不能误改、前后端是怎么接起来的。
 
@@ -198,7 +198,6 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 - TypeScript（通过 `tsx` 直接运行）
 - `dotenv`
 - Node 原生 `fetch`
-- `child_process.spawn` 调 `lark-cli`
 
 相关文件：
 - `server.ts`
@@ -238,21 +237,16 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 - 所有 modal / 页面交互
 
 ### 后端负责什么
-当前后端只做两件事：
+当前后端只做一件事：
 
-#### 1. `POST /api/pms-chat`
+#### `POST /api/pms-chat`
 - 接收 PMS Bestie 请求
 - 按 bestieType 拼接系统 prompt
 - 调用 DeepSeek Chat API
 - 返回 AI 回复
 
-#### 2. `POST /api/calendar/today-advice`
-- 接收建议内容
-- 通过 `lark-cli` 写入飞书日历事件
-
 注意：
-- 当前前端**实际只调用了** `/api/pms-chat`
-- `/api/calendar/today-advice` 在后端已存在，但目前没看到当前 UI 有稳定接线
+- 当前前端实际调用的后端能力只有 `/api/pms-chat`
 
 ## 本地持久化结构
 
