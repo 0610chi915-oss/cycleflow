@@ -1,10 +1,71 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession } from './types';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
+
+const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
+const SURVEY_COOLDOWN_DAYS = 7;
+
+const SURVEY_Q1_OPTIONS = [
+  '大姨妈 / Clue / Flo 等专门 app',
+  '手机日历',
+  '完全不记录',
+  '其他',
+] as const;
+
+const SURVEY_Q2_OPTIONS = [
+  '明显下降（注意力差、容易累）',
+  '略有下降',
+  '基本没变化',
+  '偶尔会更高效',
+  '说不清/看情况',
+] as const;
+
+const SURVEY_Q3_OPTIONS = [
+  '会，这正是我需要的',
+  '可能会试试',
+  '不会，我不需要这个',
+] as const;
+
+const SURVEY_Q4_OPTIONS = [
+  '不愿意，免费才用',
+  '愿意，¥10-30/月',
+  '愿意，¥30+/月',
+  '看功能再说',
+] as const;
+
+const SURVEY_Q5_OPTIONS = [
+  '任务/工作安排',
+  '饮食和补剂建议',
+  '运动计划',
+  '情绪管理',
+] as const;
+
+const createEmptySurveyResponse = (): CycleSurveyResponse => ({
+  q1TrackingMethod: '',
+  q1TrackingMethodOther: '',
+  q2EfficiencyChange: '',
+  q3WouldUseCycleTool: '',
+  q4PaymentWillingness: '',
+  q5ImprovementAreas: [],
+  q6AlmostClosedMoment: '',
+  q7FeatureWouldNotReuse: '',
+  q8ComplaintLine: '',
+});
+
+const createSurveyCycleId = (date: string) => `survey_cycle_${date}`;
+
+const getDaysSince = (isoDate?: string) => {
+  if (!isoDate) return Number.POSITIVE_INFINITY;
+  const start = new Date(isoDate);
+  const today = new Date();
+  start.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
+  return Math.floor((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+};
 
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
@@ -26,6 +87,9 @@ export default function App() {
   const [showSOSLevel, setShowSOSLevel] = useState(false);
   const [sosLevel, setSOSLevel] = useState<1 | 2 | 3 | null>(null);
   const [sosDismissedToday, setSosDismissedToday] = useState(false);
+  const [surveyStatusByCycle, setSurveyStatusByCycle] = useState<CycleSurveyStatusByCycle>({});
+  const [showCycleSurvey, setShowCycleSurvey] = useState(false);
+  const [surveyForm, setSurveyForm] = useState<CycleSurveyResponse>(createEmptySurveyResponse());
 
   // PMS Bestie state
   const [showCelebration, setShowCelebration] = useState(false);
@@ -58,6 +122,9 @@ export default function App() {
 
     const storedIntervention = localStorage.getItem('interventionState');
     if (storedIntervention) setInterventionState(JSON.parse(storedIntervention));
+
+    const storedSurveyStatus = localStorage.getItem(SURVEY_STORAGE_KEY);
+    if (storedSurveyStatus) setSurveyStatusByCycle(JSON.parse(storedSurveyStatus));
 
     const sosDismissedDate = localStorage.getItem('sosDismissedDate');
     const todayStr = new Date().toDateString();
@@ -130,6 +197,97 @@ export default function App() {
     return null;
   })();
 
+  const periodHistoryAscending = [...periodHistory].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
+
+  const completedSurveyCycles = periodHistoryAscending.slice(1).map((record, index) => ({
+    cycleId: createSurveyCycleId(record.date),
+    cycleNumber: index + 1,
+    recordDate: record.date,
+  }));
+
+  const completedSurveyCycleByDate = completedSurveyCycles.reduce((acc, cycle) => {
+    acc[cycle.recordDate] = cycle;
+    return acc;
+  }, {} as Record<string, { cycleId: string; cycleNumber: number; recordDate: string }>);
+
+  const latestCompletedSurveyCycle = completedSurveyCycles[completedSurveyCycles.length - 1] ?? null;
+  const latestSurveyState = latestCompletedSurveyCycle
+    ? surveyStatusByCycle[latestCompletedSurveyCycle.cycleId] ?? { status: 'not_shown', dismissCount: 0 }
+    : null;
+  const isCurrentPeriodEnded = currentPhaseKey !== 'Menstrual' && cycleDay !== 1;
+  const surveyCooldownPassed = latestSurveyState
+    ? getDaysSince(latestSurveyState.lastDismissedAt) >= SURVEY_COOLDOWN_DAYS
+    : false;
+
+  const shouldPromoteSurveyToShown = Boolean(
+    latestCompletedSurveyCycle
+    && latestSurveyState
+    && periodHistory.length >= 2
+    && isCurrentPeriodEnded
+    && latestSurveyState.status !== 'completed'
+    && (
+      latestSurveyState.status === 'not_shown'
+      || (
+        latestSurveyState.status === 'dismissed'
+        && latestSurveyState.dismissCount < 2
+        && surveyCooldownPassed
+      )
+    )
+  );
+
+  const shouldShowSurveyInvite = Boolean(
+    latestCompletedSurveyCycle
+    && latestSurveyState
+    && isCurrentPeriodEnded
+    && latestSurveyState.status === 'shown'
+    && latestSurveyState.dismissCount < 2
+    && !showCycleSurvey
+  );
+
+  const canSubmitSurvey = Boolean(
+    surveyForm.q1TrackingMethod
+    && surveyForm.q2EfficiencyChange
+    && surveyForm.q3WouldUseCycleTool
+    && surveyForm.q4PaymentWillingness
+    && surveyForm.q5ImprovementAreas.length > 0
+    && (surveyForm.q1TrackingMethod !== '其他' || surveyForm.q1TrackingMethodOther?.trim())
+  );
+
+  const updateSurveyStatusByCycle = (
+    cycleId: string,
+    updater: (current: CycleSurveyStatusByCycle[string]) => CycleSurveyStatusByCycle[string]
+  ) => {
+    setSurveyStatusByCycle((prev) => {
+      const current = prev[cycleId] ?? { status: 'not_shown', dismissCount: 0 };
+      const nextCycleState = updater(current);
+      const next = { ...prev, [cycleId]: nextCycleState };
+      localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!latestCompletedSurveyCycle || !shouldPromoteSurveyToShown) return;
+
+    setSurveyStatusByCycle((prev) => {
+      const current = prev[latestCompletedSurveyCycle.cycleId] ?? { status: 'not_shown', dismissCount: 0 };
+      if (current.status === 'shown' && current.lastShownAt === todayStr) return prev;
+
+      const next = {
+        ...prev,
+        [latestCompletedSurveyCycle.cycleId]: {
+          ...current,
+          status: 'shown',
+          lastShownAt: todayStr,
+        },
+      };
+      localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, [latestCompletedSurveyCycle, shouldPromoteSurveyToShown, todayStr]);
+
   // --- Handlers ---
 
   const handleRecordPeriod = () => {
@@ -146,10 +304,15 @@ export default function App() {
       if (diffDays <= 2) setShowCelebration(true);
     }
 
-    const sorted = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const seededHistory = (() => {
+      if (!cycleData || periodHistory.length > 0 || cycleData.startDate === today) return periodHistory;
+      return [{ id: `seed-${cycleData.startDate}`, date: cycleData.startDate }, ...periodHistory];
+    })();
+
+    const sorted = [...seededHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const last = sorted[0];
     const newRecord: PeriodRecord = { id: Date.now().toString(), date: today };
-    const newHistory = [...periodHistory, newRecord];
+    const newHistory = [...seededHistory, newRecord];
     setPeriodHistory(newHistory);
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
 
@@ -352,6 +515,62 @@ export default function App() {
     setSosDismissedToday(true);
   };
 
+  const openCycleSurvey = () => {
+    setSurveyForm(latestSurveyState?.response ?? createEmptySurveyResponse());
+    setShowCycleSurvey(true);
+  };
+
+  const dismissCycleSurvey = () => {
+    if (!latestCompletedSurveyCycle) {
+      setShowCycleSurvey(false);
+      return;
+    }
+
+    updateSurveyStatusByCycle(latestCompletedSurveyCycle.cycleId, (current) => ({
+      ...current,
+      status: 'dismissed',
+      dismissCount: (current.dismissCount ?? 0) + 1,
+      lastDismissedAt: todayStr,
+    }));
+    setShowCycleSurvey(false);
+  };
+
+  const handleSurveyFormChange = <K extends keyof CycleSurveyResponse>(key: K, value: CycleSurveyResponse[K]) => {
+    setSurveyForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSurveyToggleArea = (area: string) => {
+    setSurveyForm((prev) => ({
+      ...prev,
+      q5ImprovementAreas: prev.q5ImprovementAreas.includes(area)
+        ? prev.q5ImprovementAreas.filter((item) => item !== area)
+        : [...prev.q5ImprovementAreas, area],
+    }));
+  };
+
+  const handleSubmitSurvey = () => {
+    if (!latestCompletedSurveyCycle || !canSubmitSurvey) return;
+
+    const response: CycleSurveyResponse = {
+      ...surveyForm,
+      q1TrackingMethodOther: surveyForm.q1TrackingMethod === '其他'
+        ? surveyForm.q1TrackingMethodOther?.trim() || ''
+        : '',
+      q6AlmostClosedMoment: surveyForm.q6AlmostClosedMoment.trim(),
+      q7FeatureWouldNotReuse: surveyForm.q7FeatureWouldNotReuse.trim(),
+      q8ComplaintLine: surveyForm.q8ComplaintLine.trim(),
+    };
+
+    updateSurveyStatusByCycle(latestCompletedSurveyCycle.cycleId, (current) => ({
+      ...current,
+      status: 'completed',
+      completedAt: todayStr,
+      response,
+    }));
+    setShowCycleSurvey(false);
+    setSurveyForm(createEmptySurveyResponse());
+  };
+
   const SOSInitModal = () => (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
       <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
@@ -521,6 +740,118 @@ export default function App() {
     </motion.div>
   );
 
+  const CycleSurveyModal = () => (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex justify-between items-center mb-2">
+          <div>
+            <h2 className="text-xl font-serif font-medium">周期结束小问卷</h2>
+            <p className="text-xs text-gray-400 mt-1">几分钟就好，可稍后，不影响继续使用。</p>
+          </div>
+          <button onClick={dismissCycleSurvey} className="p-2 bg-gray-100 rounded-full">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-6 mt-5">
+          <SurveySingleChoiceQuestion
+            title="Q1 你现在用什么方式记录经期？"
+            options={SURVEY_Q1_OPTIONS}
+            value={surveyForm.q1TrackingMethod}
+            onChange={(value) => handleSurveyFormChange('q1TrackingMethod', value)}
+          />
+          {surveyForm.q1TrackingMethod === '其他' && (
+            <input
+              type="text"
+              value={surveyForm.q1TrackingMethodOther || ''}
+              onChange={(e) => handleSurveyFormChange('q1TrackingMethodOther', e.target.value)}
+              placeholder="请简单写一下"
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+            />
+          )}
+
+          <SurveySingleChoiceQuestion
+            title="Q2 经期前后你的工作/学习效率会变化吗？"
+            options={SURVEY_Q2_OPTIONS}
+            value={surveyForm.q2EfficiencyChange}
+            onChange={(value) => handleSurveyFormChange('q2EfficiencyChange', value)}
+          />
+
+          <SurveySingleChoiceQuestion
+            title="Q3 如果有一个工具能结合周期给建议/安排，你会用吗？"
+            options={SURVEY_Q3_OPTIONS}
+            value={surveyForm.q3WouldUseCycleTool}
+            onChange={(value) => handleSurveyFormChange('q3WouldUseCycleTool', value)}
+          />
+
+          <SurveySingleChoiceQuestion
+            title="Q4 付费意愿"
+            options={SURVEY_Q4_OPTIONS}
+            value={surveyForm.q4PaymentWillingness}
+            onChange={(value) => handleSurveyFormChange('q4PaymentWillingness', value)}
+          />
+
+          <SurveyMultiChoiceQuestion
+            title="Q5 你最想改善的是哪一块？（多选）"
+            options={SURVEY_Q5_OPTIONS}
+            values={surveyForm.q5ImprovementAreas}
+            onToggle={handleSurveyToggleArea}
+          />
+
+          <SurveyTextQuestion
+            title="Q6 用这个 App 的这几天，有没有哪个瞬间你差点想关掉它，或者觉得“这什么玩意儿”？请具体写：哪一页、哪个按钮、哪句话。"
+            value={surveyForm.q6AlmostClosedMoment}
+            onChange={(value) => handleSurveyFormChange('q6AlmostClosedMoment', value)}
+          />
+
+          <SurveyTextQuestion
+            title="Q7 哪个功能你觉得不会再用第二次，或者根本没搞懂它想干嘛？请写功能名 + 原因。"
+            value={surveyForm.q7FeatureWouldNotReuse}
+            onChange={(value) => handleSurveyFormChange('q7FeatureWouldNotReuse', value)}
+          />
+
+          <SurveyTextQuestion
+            title="Q8 用 App 时你脑子里有没有闪过一句很想吐槽的话？请原样写下来。"
+            value={surveyForm.q8ComplaintLine}
+            onChange={(value) => handleSurveyFormChange('q8ComplaintLine', value)}
+          />
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={dismissCycleSurvey}
+            className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            稍后再说
+          </button>
+          <button
+            onClick={handleSubmitSurvey}
+            disabled={!canSubmitSurvey}
+            className={cn(
+              'flex-1 rounded-xl py-3 font-medium transition-colors',
+              canSubmitSurvey
+                ? 'bg-[#87A878] text-white hover:bg-[#6d8f60]'
+                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+            )}
+          >
+            提交问卷
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+
   return (
     <div className="min-h-screen pb-20">
       {/* Header */}
@@ -615,6 +946,37 @@ export default function App() {
           >
             规划重要行程 →
           </button>
+        )}
+
+        {shouldShowSurveyInvite && latestCompletedSurveyCycle && (
+          <div className="mt-3 p-4 bg-white border border-[#87A878]/20 rounded-2xl shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-gray-900">这一轮周期已经走完了。</p>
+                <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  如果你愿意，花 2-3 分钟告诉我们这段体验哪里顺手、哪里别扭。可稍后，不影响继续使用。
+                </p>
+              </div>
+              <button onClick={dismissCycleSurvey} className="p-1.5 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors">
+                <X className="w-3.5 h-3.5 text-gray-500" />
+              </button>
+            </div>
+            <div className="flex gap-2 mt-4">
+              <button
+                onClick={openCycleSurvey}
+                className="flex-1 bg-[#87A878] text-white rounded-xl py-2.5 text-sm font-medium hover:bg-[#6d8f60] transition-colors"
+              >
+                去填写
+              </button>
+              <button
+                onClick={dismissCycleSurvey}
+                className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-2.5 text-sm font-medium hover:bg-gray-200 transition-colors"
+              >
+                稍后再说
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-2">第 {latestCompletedSurveyCycle.cycleNumber} 周期</p>
+          </div>
         )}
 
         {interventionState && !interventionState.active && (
@@ -779,13 +1141,22 @@ export default function App() {
                         ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
                         : null;
                       const isAbnormal = interval !== null && (interval < 18 || interval > 40);
+                      const cycleMeta = completedSurveyCycleByDate[record.date];
+                      const surveyState = cycleMeta ? surveyStatusByCycle[cycleMeta.cycleId] : null;
                       return (
-                        <div key={record.id} className="flex items-center justify-between p-3 bg-white rounded-xl border border-black/5 shadow-sm">
-                          <span className="text-sm text-gray-700">{record.date}</span>
-                          {interval !== null && (
-                            <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
-                              距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
-                            </span>
+                        <div key={record.id} className="p-3 bg-white rounded-xl border border-black/5 shadow-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm text-gray-700">{record.date}</span>
+                            {interval !== null && (
+                              <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
+                                距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
+                              </span>
+                            )}
+                          </div>
+                          {cycleMeta && surveyState?.status === 'completed' && (
+                            <p className="text-xs text-[#4a6e3d] mt-2 bg-[#87A878]/10 rounded-lg px-2.5 py-1.5 inline-block">
+                              第 {cycleMeta.cycleNumber} 周期问卷已完成
+                            </p>
                           )}
                         </div>
                       );
@@ -864,6 +1235,10 @@ export default function App() {
         {sosLevel === 1 && <SOSLevel1Modal />}
         {sosLevel === 2 && <SOSLevel2Modal />}
         {sosLevel === 3 && <SOSLevel3Modal />}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showCycleSurvey && <CycleSurveyModal />}
       </AnimatePresence>
 
       {/* PMS Bestie Modals */}
@@ -2078,6 +2453,111 @@ function getBestieName(type: BestieType): string {
     bailang: '摆烂 Bestie 🌿',
   };
   return names[type];
+}
+
+function SurveySingleChoiceQuestion({
+  title,
+  options,
+  value,
+  onChange,
+}: {
+  title: string;
+  options: readonly string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <div className="space-y-2">
+        {options.map((option) => {
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onChange(option)}
+              className={cn(
+                'w-full text-left p-3 rounded-xl border transition-all text-sm',
+                selected
+                  ? 'border-[#87A878] bg-[#87A878]/8 text-gray-900'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+              )}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span>{option}</span>
+                <span className={cn(
+                  'w-4 h-4 rounded-full border flex-shrink-0',
+                  selected ? 'border-[#87A878] bg-[#87A878]' : 'border-gray-300'
+                )} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SurveyMultiChoiceQuestion({
+  title,
+  options,
+  values,
+  onToggle,
+}: {
+  title: string;
+  options: readonly string[];
+  values: string[];
+  onToggle: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <div className="grid grid-cols-2 gap-2">
+        {options.map((option) => {
+          const selected = values.includes(option);
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onToggle(option)}
+              className={cn(
+                'text-sm p-3 rounded-xl border transition-all',
+                selected
+                  ? 'border-[#87A878] bg-[#87A878]/8 text-gray-900'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+              )}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SurveyTextQuestion({
+  title,
+  value,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={4}
+        className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20 resize-y"
+        placeholder="想写多少都可以"
+      />
+    </div>
+  );
 }
 
 function PMSChatModal({

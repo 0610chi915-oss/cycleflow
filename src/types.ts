@@ -71,3 +71,28 @@ export interface InterventionState {
   medicationStarted: boolean;  // 用户是否已点击「今天开始服药」
   active: boolean;             // 干预模式是否激活（服药中）
 }
+
+export type CycleSurveyStatus = 'not_shown' | 'shown' | 'dismissed' | 'completed';
+
+export interface CycleSurveyResponse {
+  q1TrackingMethod: string;
+  q1TrackingMethodOther?: string;
+  q2EfficiencyChange: string;
+  q3WouldUseCycleTool: string;
+  q4PaymentWillingness: string;
+  q5ImprovementAreas: string[];
+  q6AlmostClosedMoment: string;
+  q7FeatureWouldNotReuse: string;
+  q8ComplaintLine: string;
+}
+
+export interface CycleSurveyState {
+  status: CycleSurveyStatus;
+  dismissCount: number;
+  lastShownAt?: string;
+  lastDismissedAt?: string;
+  completedAt?: string;
+  response?: CycleSurveyResponse;
+}
+
+export type CycleSurveyStatusByCycle = Record<string, CycleSurveyState>;

@@ -1,20 +1,494 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# CycleFlow
 
-# Run and deploy your AI Studio app
+CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目：前端根据用户的周期、阶段、特殊状态与目标，生成饮食 / 补剂 / 情绪 / 运动 / 工作建议；后端目前只承担 PMS Bestie AI 对话和飞书日历事件写入能力。
 
-This contains everything you need to run your app locally.
+这个 README 的目标不是营销，而是**给接手的前端同学一个真实可用的交接说明**：看完即可知道项目现在能做什么、代码在哪、哪些地方不能误改、前后端是怎么接起来的。
 
-View your app in AI Studio: https://ai.studio/apps/30133ba6-7aca-45cf-8645-3ff7b2a2ac16
+## 当前已具备的功能
 
-## Run Locally
+### 1. 周期首页总览
+- 根据 `startDate + cycleLength` 计算当前周期天数与阶段
+- 首页顶部展示当前阶段、Day 数、阶段说明
+- 整个产品当前是单页应用，没有 router
 
-**Prerequisites:**  Node.js
+相关文件：
+- `src/App.tsx`
+- `src/utils.ts`
+- `src/constants.ts`
 
+### 2. 设置 / 用户画像
+支持配置：
+- 上次月经开始日期
+- 平均周期长度
+- 年龄
+- 补剂库存
+- 想改善的问题
+- 运动目标
+- 特殊状态（none / pcos / endometriosis / perimenopause）
+- PMS 关怀模式开关
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+相关文件：
+- `src/App.tsx` 中 `SettingsModal`
+- `src/types.ts`
+- `src/constants.ts`
+
+持久化：
+- `localStorage.cycleData`
+
+### 3. 经期记录 / 周期间隔
+- 首页支持点击“今天来月经了”
+- 会写入 `periodHistory`
+- 会把 `cycleData.startDate` 更新为今天
+- 会计算和上一次记录之间的间隔天数
+- 间隔 `<18` 或 `>40` 天会触发异常提醒
+- 记录落在预测窗口 ±2 天时会触发庆祝弹窗
+
+相关文件：
+- `src/App.tsx`
+- `src/types.ts`
+
+持久化：
+- `localStorage.periodHistory`
+- `localStorage.cycleData`
+
+### 4. 周期结束问卷
+- 在至少形成一轮有效周期间隔后触发
+- 不在记录成功当下强弹
+- 在后续自然访问首页时展示轻量邀请卡片
+- 支持：去填写 / 稍后再说 / 关闭
+- 同周期 dismiss 2 次后不再提醒
+- “稍后再说”后 7 天内不再提醒
+- 提交完成后，历史模块可见“第 N 周期问卷已完成”
+
+相关文件：
+- `src/App.tsx`
+- `src/types.ts`
+
+持久化：
+- `localStorage.surveyStatusByCycle`
+
+### 5. 精准饮食地图
+- 根据当前 phase 输出饮食建议
+- 特殊状态会覆盖默认建议
+- 包含分阶段三餐示例
+- 干预模式激活时切换成干预期专用饮食内容
+
+相关文件：
+- `src/App.tsx`
+- `src/constants.ts`
+
+### 6. 精准补剂清单
+- 根据“用户已有补剂 × 当前 phase × 改善目标 × 特殊状态”做筛选
+- 支持今日勾选
+- 干预模式激活时切成干预期专用补剂建议
+
+相关文件：
+- `src/App.tsx`
+- `src/constants.ts`
+
+持久化：
+- `localStorage.supplementLogs`
+
+### 7. 情绪波动感知
+- 用户可记录今日情绪：great / good / neutral / low / bad
+- 会显示当前阶段对应的情绪解释、适合做/不适合做
+- 连续 3 个黄体期出现 low/bad 时触发 PMS 提醒
+
+相关文件：
+- `src/App.tsx`
+- `src/constants.ts`
+
+持久化：
+- `localStorage.moodLogs`
+
+### 8. PMS Bestie 陪伴模式
+- 设置中可开启 `pmsEnabled`
+- 当满足条件时触发邀请：
+  - 已开启 PMS 模式
+  - 情绪为 low/bad
+  - 当前处于黄体期
+  - 且接近周期后段
+- 支持选择 3 种陪伴人设：
+  - 发疯 Bestie
+  - 树洞 Bestie
+  - 摆烂 Bestie
+- 可单选或多选，多选进入 group mode
+- 支持继续聊天、换搭子、每日 30 轮限制
+- 底部带心理援助资源折叠区
+
+相关文件：
+- `src/App.tsx`
+- `src/types.ts`
+- `server.ts`
+
+持久化：
+- `localStorage.pmsPromptDate`
+- `localStorage.pmsChatSession_YYYY-MM-DD`
+
+### 9. 动态运动策略
+- 根据 phase 输出运动类型、时长和说明
+- 特殊状态会覆盖默认建议
+- 年龄和 fitnessGoal 会追加说明
+- 可选记录体重
+- 黄体期会触发水肿/体重波动提醒
+
+相关文件：
+- `src/App.tsx`
+- `src/constants.ts`
+
+持久化：
+- `localStorage.weightLogs`
+
+### 10. 任务处理指南
+- 按 phase 输出更适合当前阶段的任务类型
+- 以轻量卡片方式展示原因说明
+
+相关文件：
+- `src/App.tsx`
+
+### 11. 经期 SOS 疼痛分级
+- 只在月经期显示入口
+- 入口文案：`🆘 经期不适？点这里`
+- 引导用户进入疼痛分级
+- 分为 1 / 2 / 3 级，并展示对应建议
+- 用户可选择今天不再提示
+
+相关文件：
+- `src/App.tsx`
+
+持久化：
+- `localStorage.sosDismissedDate`
+
+### 12. 重要行程 / 干预模式
+- 用户输入重要行程日期
+- 系统预测下次月经时间并判断是否冲突
+- 若冲突，给出建议服药起始日期
+- 用户确认后进入待服药状态
+- 到建议日期当天可点击“今天开始服药”
+- 激活后多个模块切成干预模式内容
+- 顶部支持退出干预模式
+
+相关文件：
+- `src/App.tsx`
+- `src/types.ts`
+
+持久化：
+- `localStorage.interventionState`
+
+## 技术选型
+
+### 前端
+- React 19
+- TypeScript
+- Vite 6
+- Tailwind CSS v4
+- motion/react
+- lucide-react
+- `clsx` + `tailwind-merge`
+
+相关文件：
+- `package.json`
+- `vite.config.ts`
+- `tsconfig.json`
+- `src/lib/utils.ts`
+- `src/index.css`
+
+### 后端
+- Express 4
+- TypeScript（通过 `tsx` 直接运行）
+- `dotenv`
+- Node 原生 `fetch`
+- `child_process.spawn` 调 `lark-cli`
+
+相关文件：
+- `server.ts`
+- `package.json`
+
+## 项目结构概览
+
+```text
+.
+├── src/
+│   ├── App.tsx          # 几乎所有前端业务逻辑都在这里
+│   ├── main.tsx         # React 入口
+│   ├── types.ts         # 数据类型定义
+│   ├── constants.ts     # phase 内容、补剂库、特殊状态映射
+│   ├── utils.ts         # 周期计算与日期工具
+│   ├── index.css        # 全局样式 / Tailwind 主题
+│   └── lib/utils.ts     # cn()
+├── server.ts            # Express API
+├── package.json         # 脚本 / 依赖
+├── vite.config.ts       # Vite 配置与 /api 代理
+├── tsconfig.json        # TS 配置
+├── .env.example         # 环境变量模板
+└── README.md            # 当前交接文档
+```
+
+## 前后端边界
+
+### 前端负责什么
+前端负责几乎所有产品状态与规则判断，包括：
+- phase/day 计算
+- 本地用户画像
+- 周期记录
+- 各模块个性化文案生成
+- 问卷状态机
+- PMS 触发判断
+- 干预模式切换
+- 所有 modal / 页面交互
+
+### 后端负责什么
+当前后端只做两件事：
+
+#### 1. `POST /api/pms-chat`
+- 接收 PMS Bestie 请求
+- 按 bestieType 拼接系统 prompt
+- 调用 DeepSeek Chat API
+- 返回 AI 回复
+
+#### 2. `POST /api/calendar/today-advice`
+- 接收建议内容
+- 通过 `lark-cli` 写入飞书日历事件
+
+注意：
+- 当前前端**实际只调用了** `/api/pms-chat`
+- `/api/calendar/today-advice` 在后端已存在，但目前没看到当前 UI 有稳定接线
+
+## 本地持久化结构
+
+项目目前是 **localStorage-first**，没有数据库、没有登录、没有同步。
+
+主要 key：
+- `cycleData`
+- `weightLogs`
+- `moodLogs`
+- `supplementLogs`
+- `periodHistory`
+- `interventionState`
+- `surveyStatusByCycle`
+- `sosDismissedDate`
+- `pmsPromptDate`
+- `pmsChatSession_YYYY-MM-DD`
+
+这意味着：
+- 清浏览器缓存会丢数据
+- 无跨设备同步
+- 无用户体系
+- 无服务端用户状态
+
+## 当前问卷功能的实现口径
+
+### 触发逻辑
+问卷首页邀请只在以下条件同时满足时出现：
+1. 至少有 2 次经期开始记录，可形成有效间隔
+2. 当前不处于 `Menstrual`
+3. 当前不是经期第 1 天
+4. 当前候选周期问卷状态不是 `completed`
+5. 如果用户此前 dismiss 过：
+   - `dismissCount < 2`
+   - 且距离上次 dismiss 已至少 7 天
+
+### 状态机
+每个周期对应一份 survey state：
+- `not_shown`
+- `shown`
+- `dismissed`
+- `completed`
+
+附加字段：
+- `dismissCount`
+- `lastShownAt`
+- `lastDismissedAt`
+- `completedAt`
+- `response`
+
+### 周期 ID
+问卷没有复用 `getCycleId()`。
+
+当前实现按“闭合这轮周期的那次经期记录”生成：
+```ts
+survey_cycle_${record.date}
+```
+
+## 开发命令
+
+### 安装依赖
+```bash
+npm install
+```
+
+### 启动前后端联调
+```bash
+npm run start
+```
+
+会同时启动：
+- 前端 Vite：`http://localhost:3000`
+- 后端 Express：`http://localhost:3001`
+
+### 只启动前端
+```bash
+npm run dev
+```
+
+注意：
+- 只开前端时，依赖后端的 PMS Bestie 功能不可用
+
+### 类型检查
+```bash
+npm run lint
+```
+
+注意：
+- 这里的 `lint` 实际上只是 `tsc --noEmit`
+- 当前项目没有单独配置 ESLint / 测试框架
+
+### 构建前端
+```bash
+npm run build
+```
+
+### 预览前端构建产物
+```bash
+npm run preview
+```
+
+注意：
+- `preview` 只预览前端静态构建，不会启动 Express API
+
+## 环境变量
+见 `.env.example`：
+
+- `DEEPSEEK_API_KEY`
+  - PMS Bestie 必需
+- `GEMINI_API_KEY`
+  - 目前保留在 Vite 配置 / 模板残留中，但当前主功能没有看到实际在前端使用
+- `APP_URL`
+  - 模板残留，当前主流程未见核心依赖
+
+## 当前架构约束
+
+这些点非常重要，接手时不要误判：
+
+1. **这是单页应用，不是多页面项目**
+   - 没有 router
+   - 所有流转都靠组件状态和 modal 控制
+
+2. **`src/App.tsx` 是单文件核心**
+   - 当前几乎所有业务逻辑都在这里
+   - 任何“顺手拆文件 / 顺手重构”都容易引入回归
+
+3. **没有后端数据库**
+   - 绝大多数能力都是前端本地规则 + localStorage
+
+4. **前后端并不对称复杂**
+   - 后端很薄，主要是 AI 与 Lark 集成
+   - 不要假设存在后端用户态、问卷存储、周期数据存储
+
+5. **部分模板遗留仍在仓库里**
+   - README 原先还是 AI Studio 模板
+   - `@google/genai` / `GEMINI_API_KEY` 目前更像遗留配置，不是当前主功能核心依赖
+
+6. **没有自动化测试**
+   - 当前主要靠手测 + `tsc` + `vite build`
+
+## 前后端一致性注意事项
+
+前端同学后续修改时请特别注意：
+
+### 1. 不要随意改 localStorage key
+这些 key 已经是当前运行时数据协议的一部分：
+- `cycleData`
+- `periodHistory`
+- `moodLogs`
+- `supplementLogs`
+- `weightLogs`
+- `interventionState`
+- `surveyStatusByCycle`
+- `pmsChatSession_*`
+
+### 2. 不要把前端已有规则“偷偷挪到后端”
+当前很多行为是纯前端产品逻辑：
+- phase 判断
+- 周期问卷触发
+- 异常周期弹窗
+- PMS 触发
+- 干预模式切换
+
+如果要迁移，必须成体系设计，而不是半迁半留。
+
+### 3. PMS Bestie 的前后端约定不要改散
+前端当前传：
+- `bestieType`
+- `messages`
+- `turnCount`
+
+后端按这个协议生成 prompt 并请求 DeepSeek。若要换模型或改接口，前后端要一起动。
+
+### 4. `today` / 日期格式逻辑要谨慎
+当前项目混用了：
+- `formatDate(new Date())`
+- `toDateString()`
+- `toISOString().split('T')[0]`
+
+后续如果统一日期策略，需要整体验证，不要局部替换。
+
+### 5. 干预模式与普通模式是互斥内容
+很多模块在 `interventionState?.active` 下会切内容，改 UI 时别只改正常分支漏掉干预分支。
+
+## 建议接手顺序
+
+如果你是前端接手同学，建议按这个顺序上手：
+
+1. 先读：
+   - `src/types.ts`
+   - `src/constants.ts`
+   - `src/utils.ts`
+2. 再读：
+   - `src/App.tsx`
+3. 再看后端：
+   - `server.ts`
+4. 本地跑：
+   - `npm install`
+   - `npm run start`
+5. 手测关键路径：
+   - 设置
+   - 经期记录
+   - 历史
+   - 问卷
+   - 情绪记录
+   - PMS Bestie
+   - SOS
+   - 重要行程 / 干预模式
+
+## 这次问卷需求的改动范围
+
+本次只新增，不应破坏现有模块：
+- 新增问卷类型：`src/types.ts`
+- 新增问卷状态 / 首页卡片 / 弹窗 / 历史完成标记：`src/App.tsx`
+- 重写 README 为交接文档：`README.md`
+
+没有改动：
+- `server.ts` 业务行为
+- `src/constants.ts`
+- `src/utils.ts`
+- 现有模块的产品路径
+
+## 当前缺口 / 后续可做但本次没做
+
+这些是后续可继续完善的方向，但不属于这次交接必须变更的范围：
+- 问卷结果上传服务端
+- 问卷结果管理后台 / 导出
+- 自动化测试
+- 将 `App.tsx` 拆成更清晰的模块
+- 清理旧的 AI Studio / Gemini 模板残留
+- 给日历接口补真实前端入口
+
+## 交接结论
+
+现在这个项目可以被理解成：
+- 一个 **local-first 的单页 React 周期陪伴 App**
+- 后端只有两个轻量 API，用于 **PMS AI 陪伴** 与 **飞书日历集成**
+- 核心风险不在“不会写新功能”，而在于**误重构 `App.tsx` 或打破前端本地状态协议**
+
+如果接手目标是“继续修前端 / 做 UI 优化 / 补产品细节”，现在已经具备直接开工的信息基础。
