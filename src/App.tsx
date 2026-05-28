@@ -5,6 +5,12 @@ import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialConditio
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
+import {
+  isSupabaseConfigured,
+  ensureAnonymousUser,
+  fetchUserCycleState,
+  upsertUserCycleState,
+} from './lib/supabase';
 
 const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
 const SURVEY_COOLDOWN_DAYS = 7;
@@ -99,6 +105,10 @@ export default function App() {
   const [showPMSChat, setShowPMSChat] = useState(false);
   const [isChangingBestie, setIsChangingBestie] = useState(false);
 
+  // Supabase sync state (only for the 3 persisted cycle fields)
+  const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const [cycleSyncError, setCycleSyncError] = useState<string | null>(null);
+
   useEffect(() => {
     // Load data from local storage
     const storedCycle = localStorage.getItem('cycleData');
@@ -130,21 +140,82 @@ export default function App() {
     const todayStr = new Date().toDateString();
     if (sosDismissedDate === todayStr) setSosDismissedToday(true);
 
-    // Load existing PMS chat session for today
-    const todayDateStr = new Date().toISOString().split('T')[0];
-    const existingPmsSession = localStorage.getItem(`pmsChatSession_${todayDateStr}`);
-    if (existingPmsSession) {
-      setPmsSession(JSON.parse(existingPmsSession));
+    // Privacy: purge any legacy PMS chat plaintext from localStorage
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('pmsChatSession_'))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore
     }
   }, []);
 
-  const saveCycleData = (data: CycleData) => {
+  // Supabase: anon auth + hydrate the 3 persisted cycle fields.
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const uid = await ensureAnonymousUser();
+        if (cancelled || !uid) {
+          if (!uid) setCycleSyncError('云端同步暂不可用，已使用本地数据');
+          return;
+        }
+        setSupabaseUserId(uid);
+        const remote = await fetchUserCycleState(uid);
+        if (cancelled || !remote) return;
+
+        setCycleData((prev) => {
+          const merged: CycleData = {
+            ...(prev || { startDate: remote.current_period_start_date, cycleLength: remote.cycle_length_days }),
+            startDate: remote.current_period_start_date,
+            cycleLength: remote.cycle_length_days,
+            lastPeriodStartDate: remote.last_period_start_date,
+            currentPeriodStartDate: remote.current_period_start_date,
+          };
+          localStorage.setItem('cycleData', JSON.stringify(merged));
+          return merged;
+        });
+        // Don't auto-open settings if we have remote data
+        setShowSettings(false);
+      } catch (err) {
+        if (!cancelled) setCycleSyncError('云端同步失败，已使用本地数据');
+        console.warn('[supabase] hydrate failed', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveCycleData = async (data: CycleData) => {
+    // Persist locally first so the UI never falls back to a blank state.
     setCycleData(data);
     localStorage.setItem('cycleData', JSON.stringify(data));
     setShowSettings(false);
-  };
 
-  if (!cycleData && !showSettings) return null;
+    if (!isSupabaseConfigured) return;
+    try {
+      const uid = supabaseUserId || (await ensureAnonymousUser());
+      if (!uid) {
+        setCycleSyncError('云端同步暂不可用，本次设置已保存到本地');
+        return;
+      }
+      if (!supabaseUserId) setSupabaseUserId(uid);
+      const last = data.lastPeriodStartDate || data.startDate;
+      const current = data.currentPeriodStartDate || data.startDate;
+      await upsertUserCycleState({
+        user_id: uid,
+        last_period_start_date: last,
+        cycle_length_days: data.cycleLength,
+        current_period_start_date: current,
+      });
+      setCycleSyncError(null);
+    } catch (err) {
+      setCycleSyncError('云端同步失败，本次设置已保存到本地');
+      console.warn('[supabase] upsert failed', err);
+    }
+  };
 
   const today = new Date();
   const todayStr = formatDate(today);
@@ -317,9 +388,35 @@ export default function App() {
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
 
     if (cycleData) {
-      const updated = { ...cycleData, startDate: today };
+      const previousCurrent = cycleData.currentPeriodStartDate || cycleData.startDate;
+      const updated: CycleData = {
+        ...cycleData,
+        startDate: today,
+        lastPeriodStartDate: previousCurrent,
+        currentPeriodStartDate: today,
+      };
       setCycleData(updated);
       localStorage.setItem('cycleData', JSON.stringify(updated));
+
+      if (isSupabaseConfigured) {
+        (async () => {
+          try {
+            const uid = supabaseUserId || (await ensureAnonymousUser());
+            if (!uid) return;
+            if (!supabaseUserId) setSupabaseUserId(uid);
+            await upsertUserCycleState({
+              user_id: uid,
+              last_period_start_date: previousCurrent,
+              cycle_length_days: updated.cycleLength,
+              current_period_start_date: today,
+            });
+            setCycleSyncError(null);
+          } catch (err) {
+            setCycleSyncError('云端同步失败，本地已记录');
+            console.warn('[supabase] record-period upsert failed', err);
+          }
+        })();
+      }
     }
 
     if (last) {
@@ -1260,9 +1357,8 @@ export default function App() {
             onClose={() => setShowPMSSelect(false)}
             onConfirm={(besties) => {
               setShowPMSSelect(false);
-              const sessionKey = `pmsChatSession_${todayStr}`;
+              // Privacy: PMS chat lives only in memory for the current session.
               if (isChangingBestie && pmsSession) {
-                // 换搭子：保留轮数，清空消息，换新搭子
                 const updatedSession: PMSChatSession = {
                   ...pmsSession,
                   selectedBesties: besties,
@@ -1270,25 +1366,16 @@ export default function App() {
                   isGroupMode: besties.length > 1,
                 };
                 setPmsSession(updatedSession);
-                localStorage.setItem(sessionKey, JSON.stringify(updatedSession));
                 setIsChangingBestie(false);
               } else {
-                // 首次选搭子
-                const existingRaw = localStorage.getItem(sessionKey);
-                if (existingRaw) {
-                  const existing: PMSChatSession = JSON.parse(existingRaw);
-                  setPmsSession(existing);
-                } else {
-                  const newSession: PMSChatSession = {
-                    date: todayStr,
-                    selectedBesties: besties,
-                    messages: [],
-                    turnCount: 0,
-                    isGroupMode: besties.length > 1,
-                  };
-                  setPmsSession(newSession);
-                  localStorage.setItem(sessionKey, JSON.stringify(newSession));
-                }
+                const newSession: PMSChatSession = {
+                  date: todayStr,
+                  selectedBesties: besties,
+                  messages: [],
+                  turnCount: 0,
+                  isGroupMode: besties.length > 1,
+                };
+                setPmsSession(newSession);
               }
               setShowPMSChat(true);
             }}
@@ -1308,8 +1395,8 @@ export default function App() {
               setShowPMSSelect(true);
             }}
             onSessionUpdate={(updated) => {
+              // Privacy: do NOT persist chat content to localStorage or any DB.
               setPmsSession(updated);
-              localStorage.setItem(`pmsChatSession_${todayStr}`, JSON.stringify(updated));
             }}
           />
         )}
@@ -1708,9 +1795,15 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
   );
 }
 
-function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void, initialData: CycleData | null }) {
-  const [startDate, setStartDate] = useState(initialData?.startDate || formatDate(new Date()));
+function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void | Promise<void>, initialData: CycleData | null }) {
+  const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
+    initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
+  );
+  const [currentPeriodStartDate, setCurrentPeriodStartDate] = useState(
+    initialData?.currentPeriodStartDate || initialData?.startDate || formatDate(new Date())
+  );
   const [cycleLength, setCycleLength] = useState(initialData?.cycleLength?.toString() || '28');
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [age, setAge] = useState(initialData?.profile?.age || 28);
   const [ageInputMode, setAgeInputMode] = useState<'slider' | 'birthdate'>('slider');
   const [birthdate, setBirthdate] = useState('');
@@ -1740,8 +1833,8 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
   };
 
   const completionItems = [
-    { done: !!startDate },
-    { done: !!cycleLength && parseInt(cycleLength) > 0 },
+    { done: !!lastPeriodStartDate && !!currentPeriodStartDate },
+    { done: !!cycleLength && parseInt(cycleLength) > 0 && parseInt(cycleLength) <= 120 },
     { done: !!age },
     { done: mySupplements.length > 0 },
     { done: improvementGoals.length > 0 },
@@ -1759,10 +1852,41 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
     return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
   })();
 
-  const handleSave = () => {
-    onSave({
-      startDate,
+  const validate = (): string | null => {
+    if (!lastPeriodStartDate) return '请填写上一次月经开始日期';
+    if (!currentPeriodStartDate) return '请填写本次月经开始日期';
+    if (new Date(currentPeriodStartDate) < new Date(lastPeriodStartDate)) {
+      return '本次月经开始日期不能早于上一次';
+    }
+    const cl = parseInt(cycleLength);
+    if (!Number.isFinite(cl) || cl <= 0) return '周期长度必须大于 0';
+    if (cl > 120) return '周期长度看起来不太合理（>120 天），请检查';
+    return null;
+  };
+
+  const handleNextFromPage1 = () => {
+    const err = validate();
+    if (err) {
+      setValidationError(err);
+      return;
+    }
+    setValidationError(null);
+    setStep(2);
+  };
+
+  const handleSave = async () => {
+    const err = validate();
+    if (err) {
+      setValidationError(err);
+      setStep(1);
+      return;
+    }
+    setValidationError(null);
+    await onSave({
+      startDate: currentPeriodStartDate,
       cycleLength: parseInt(cycleLength) || 28,
+      lastPeriodStartDate,
+      currentPeriodStartDate,
       profile: {
         age,
         specialCondition,
@@ -1817,24 +1941,45 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         {step === 1 && (
           <div className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">上一次月经开始日期</label>
               <input
                 type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                value={lastPeriodStartDate}
+                max={currentPeriodStartDate || undefined}
+                onChange={(e) => { setLastPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">本次月经开始日期</label>
+              <input
+                type="date"
+                value={currentPeriodStartDate}
+                min={lastPeriodStartDate || undefined}
+                onChange={(e) => { setCurrentPeriodStartDate(e.target.value); setValidationError(null); }}
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+              />
+              <p className="text-xs text-gray-400 mt-1">用于计算本次周期天数与预测下次经期</p>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
               <input
                 type="number"
+                min={1}
+                max={120}
                 value={cycleLength}
-                onChange={(e) => setCycleLength(e.target.value)}
+                onChange={(e) => { setCycleLength(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
             </div>
+
+            {validationError && (
+              <div className="px-4 py-2 bg-red-50 border border-red-100 rounded-lg text-xs text-red-600">
+                {validationError}
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">年龄 (可选)</label>
@@ -1889,7 +2034,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
             </div>
 
             <button
-              onClick={() => setStep(2)}
+              onClick={handleNextFromPage1}
               className="w-full bg-[#87A878] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#6d8f60] transition-colors"
             >
               下一步：个性化设置 →

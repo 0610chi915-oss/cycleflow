@@ -32,9 +32,11 @@ export interface UserProfile {
 }
 
 export interface CycleData {
-  startDate: string; // ISO string
+  startDate: string; // ISO string (= current_period_start_date)
   cycleLength: number;
   profile?: UserProfile;
+  lastPeriodStartDate?: string; // YYYY-MM-DD, previous period start (for cycle interval)
+  currentPeriodStartDate?: string; // YYYY-MM-DD, mirrors startDate for persistence parity
 }
 
 export interface WeightLog {
