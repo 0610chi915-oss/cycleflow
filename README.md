@@ -214,7 +214,13 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 │   ├── constants.ts     # phase 内容、补剂库、特殊状态映射
 │   ├── utils.ts         # 周期计算与日期工具
 │   ├── index.css        # 全局样式 / Tailwind 主题
-│   └── lib/utils.ts     # cn()
+│   ├── lib/
+│   │   ├── utils.ts     # cn()
+│   │   └── supabase.ts  # Supabase 客户端与匿名登录
+│   └── vite-env.d.ts    # Vite 环境变量类型
+├── supabase/
+│   └── migrations/
+│       └── 20260528_user_cycle_state.sql  # 周期数据表
 ├── server.ts            # Express API
 ├── package.json         # 脚本 / 依赖
 ├── vite.config.ts       # Vite 配置与 /api 代理
@@ -248,27 +254,52 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 注意：
 - 当前前端实际调用的后端能力只有 `/api/pms-chat`
 
-## 本地持久化结构
+## 持久化结构
 
-项目目前是 **localStorage-first**，没有数据库、没有登录、没有同步。
+### localStorage（前端本地）
+项目采用 **localStorage-first** 策略：优先写本地，云端同步作为增强。
 
 主要 key：
-- `cycleData`
+- `cycleData` — 周期设置与用户画像
 - `weightLogs`
 - `moodLogs`
 - `supplementLogs`
-- `periodHistory`
+- `periodHistory` — 经期记录历史
 - `interventionState`
 - `surveyStatusByCycle`
 - `sosDismissedDate`
 - `pmsPromptDate`
-- `pmsChatSession_YYYY-MM-DD`
+- `pmsChatSession_YYYY-MM-DD` — 当日 PMS 聊天（隐私保护，不上传）
 
-这意味着：
-- 清浏览器缓存会丢数据
-- 无跨设备同步
-- 无用户体系
-- 无服务端用户状态
+### Supabase（云端备份）
+已接入 Supabase 用于周期核心数据的云端持久化：
+
+#### 表：`user_cycle_state`
+存储用户的周期设置与最近两次经期记录：
+- `user_id` (uuid, PK) — 匿名用户 ID
+- `last_period_start_date` (date) — 上次月经开始日期
+- `cycle_length_days` (int) — 平均周期长度
+- `current_period_start_date` (date) — 本次月经开始日期
+- `created_at` / `updated_at`
+
+#### 同步策略
+- **写入时机**：用户保存设置 / 记录经期时，同时写 localStorage 和 Supabase
+- **读取时机**：页面加载时，先从 Supabase 读取并回填 localStorage（失败则回退本地）
+- **匿名登录**：使用 Supabase Anonymous Sign-Ins，无需注册
+- **失败降级**：云端写入失败时，仍保证本地数据可用，并显示同步失败提示
+
+#### 隐私边界
+以下数据**不上传云端**，仅存本地：
+- PMS Bestie 聊天记录（`pmsChatSession_*`）
+- 情绪日志（`moodLogs`）
+- 体重日志（`weightLogs`）
+- 补剂打卡（`supplementLogs`）
+- 问卷回答（`surveyStatusByCycle`）
+
+相关文件：
+- `src/lib/supabase.ts` — Supabase 客户端与匿名登录
+- `supabase/migrations/20260528_user_cycle_state.sql` — 表结构
+- `.env.example` — 需配置 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`
 
 ## 当前问卷功能的实现口径
 
@@ -353,12 +384,14 @@ npm run preview
 ## 环境变量
 见 `.env.example`：
 
-- `DEEPSEEK_API_KEY`
-  - PMS Bestie 必需
-- `GEMINI_API_KEY`
-  - 目前保留在 Vite 配置 / 模板残留中，但当前主功能没有看到实际在前端使用
-- `APP_URL`
-  - 模板残留，当前主流程未见核心依赖
+### 后端（server.ts）
+- `DEEPSEEK_API_KEY` — PMS Bestie AI 对话必需
+- `APP_URL` — 模板残留，当前主流程未见核心依赖
+
+### 前端（Vite）
+- `VITE_SUPABASE_URL` — Supabase 项目 URL（必需，用于云端同步）
+- `VITE_SUPABASE_ANON_KEY` — Supabase 匿名密钥（必需）
+- `GEMINI_API_KEY` — 模板残留，当前主功能未使用
 
 ## 当前架构约束
 
@@ -372,8 +405,10 @@ npm run preview
    - 当前几乎所有业务逻辑都在这里
    - 任何“顺手拆文件 / 顺手重构”都容易引入回归
 
-3. **没有后端数据库**
-   - 绝大多数能力都是前端本地规则 + localStorage
+3. **后端数据库仅用于周期核心数据备份**
+   - Supabase 只存储周期设置与经期记录（`user_cycle_state` 表）
+   - 绝大多数能力仍是前端本地规则 + localStorage
+   - 隐私敏感数据（情绪、体重、聊天记录）不上传云端
 
 4. **前后端并不对称复杂**
    - 后端很薄，主要是 AI 与 Lark 集成
@@ -390,16 +425,20 @@ npm run preview
 
 前端同学后续修改时请特别注意：
 
-### 1. 不要随意改 localStorage key
+### 1. 不要随意改 localStorage key 或 Supabase 表结构
 这些 key 已经是当前运行时数据协议的一部分：
-- `cycleData`
-- `periodHistory`
-- `moodLogs`
-- `supplementLogs`
-- `weightLogs`
-- `interventionState`
-- `surveyStatusByCycle`
-- `pmsChatSession_*`
+- `cycleData` — 同步到 Supabase `user_cycle_state` 表
+- `periodHistory` — 同步到 Supabase `user_cycle_state` 表
+- `moodLogs` — 仅本地
+- `supplementLogs` — 仅本地
+- `weightLogs` — 仅本地
+- `interventionState` — 仅本地
+- `surveyStatusByCycle` — 仅本地
+- `pmsChatSession_*` — 仅本地（隐私保护）
+
+Supabase 表结构变更需要同步修改：
+- `src/lib/supabase.ts` 中的类型定义
+- `supabase/migrations/` 中的 SQL 文件
 
 ### 2. 不要把前端已有规则“偷偷挪到后端”
 当前很多行为是纯前端产品逻辑：
@@ -470,19 +509,38 @@ npm run preview
 
 ## 当前缺口 / 后续可做但本次没做
 
-这些是后续可继续完善的方向，但不属于这次交接必须变更的范围：
-- 问卷结果上传服务端
+这些是后续可继续完善的方向：
+- **问卷结果上传 Supabase**（明天的任务：新增 cycle_survey_responses 表）
 - 问卷结果管理后台 / 导出
 - 自动化测试
 - 将 `App.tsx` 拆成更清晰的模块
 - 清理旧的 AI Studio / Gemini 模板残留
 - 给日历接口补真实前端入口
+- 跨设备同步（当前匿名 ID 仅绑定单个浏览器）
 
 ## 交接结论
 
 现在这个项目可以被理解成：
-- 一个 **local-first 的单页 React 周期陪伴 App**
-- 后端只有两个轻量 API，用于 **PMS AI 陪伴** 与 **飞书日历集成**
-- 核心风险不在“不会写新功能”，而在于**误重构 `App.tsx` 或打破前端本地状态协议**
+- 一个 **localStorage-first + Supabase 云端备份** 的单页 React 周期陪伴 App
+- 后端只有一个轻量 API：**PMS AI 陪伴**（`/api/pms-chat`）
+- Supabase 仅用于周期核心数据的云端持久化，隐私敏感数据不上传
+- 核心风险不在”不会写新功能”，而在于**误重构 `App.tsx` 或打破前端本地状态协议**
 
-如果接手目标是“继续修前端 / 做 UI 优化 / 补产品细节”，现在已经具备直接开工的信息基础。
+如果接手目标是”继续修前端 / 做 UI 优化 / 补产品细节”，现在已经具备直接开工的信息基础。
+
+## 明天的待办（2026-05-29）
+
+1. **新增 Supabase 表：`cycle_survey_responses`**
+   - 存储周期问卷回答
+   - 字段：`user_id`, `cycle_id`, `response_data`, `submitted_at`
+
+2. **前端对接问卷上传**
+   - 问卷提交时写入 Supabase
+   - 失败降级：仍保存到 `localStorage.surveyStatusByCycle`
+
+3. **人工验证**
+   - 问卷弹出逻辑是否正常
+   - Supabase 读写是否正常
+   - 全流程端到端测试
+
+4. **整理最终交接文档**
