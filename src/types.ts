@@ -32,9 +32,11 @@ export interface UserProfile {
 }
 
 export interface CycleData {
-  startDate: string; // ISO string
+  startDate: string; // ISO string (= current_period_start_date)
   cycleLength: number;
   profile?: UserProfile;
+  lastPeriodStartDate?: string; // YYYY-MM-DD, previous period start (for cycle interval)
+  currentPeriodStartDate?: string; // YYYY-MM-DD, mirrors startDate for persistence parity
 }
 
 export interface WeightLog {
@@ -70,4 +72,39 @@ export interface InterventionState {
   suggestedStartDate: string;  // 建议服药开始日期（行程前 4 天）
   medicationStarted: boolean;  // 用户是否已点击「今天开始服药」
   active: boolean;             // 干预模式是否激活（服药中）
+}
+
+export type CycleSurveyStatus = 'not_shown' | 'shown' | 'dismissed' | 'completed';
+
+export interface CycleSurveyResponse {
+  q1TrackingMethod: string;
+  q1TrackingMethodOther?: string;
+  q2EfficiencyChange: string;
+  q3WouldUseCycleTool: string;
+  q4PaymentWillingness: string;
+  q5ImprovementAreas: string[];
+  q6AlmostClosedMoment: string;
+  q7FeatureWouldNotReuse: string;
+  q8ComplaintLine: string;
+}
+
+export interface CycleSurveyState {
+  status: CycleSurveyStatus;
+  dismissCount: number;
+  lastShownAt?: string;
+  lastDismissedAt?: string;
+  completedAt?: string;
+  response?: CycleSurveyResponse;
+}
+
+export type CycleSurveyStatusByCycle = Record<string, CycleSurveyState>;
+
+export interface UserProfileCloudPayload {
+  user_id: string;
+  last_period_start_date: string;
+  cycle_length_days: number;
+  age_range: string | null;
+  supplement_library: string[];
+  goals_or_issues: string[];
+  special_cycle_mode: { specialCondition: SpecialCondition };
 }

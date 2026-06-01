@@ -1,15 +1,119 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, CalendarPlus } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession } from './types';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle } from 'lucide-react';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
+import {
+  isSupabaseConfigured,
+  getSupabaseConfigError,
+  getCurrentUserId,
+  onSupabaseAuthStateChange,
+  signInWithEmail,
+  signOutFromSupabase,
+  signUpWithEmail,
+  resendSignupConfirmation,
+  fetchUserCycleState,
+  upsertUserCycleState,
+  fetchUserProfile,
+  upsertUserProfile,
+  insertSurveyResponse,
+} from './lib/supabase';
+
+const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
+const SURVEY_COOLDOWN_DAYS = 7;
+
+const SURVEY_Q1_OPTIONS = [
+  '大姨妈 / Clue / Flo 等专门 app',
+  '手机日历',
+  '完全不记录',
+  '其他',
+] as const;
+
+const SURVEY_Q2_OPTIONS = [
+  '明显下降（注意力差、容易累）',
+  '略有下降',
+  '基本没变化',
+  '偶尔会更高效',
+  '说不清/看情况',
+] as const;
+
+const SURVEY_Q3_OPTIONS = [
+  '会，这正是我需要的',
+  '可能会试试',
+  '不会，我不需要这个',
+] as const;
+
+const SURVEY_Q4_OPTIONS = [
+  '不愿意，免费才用',
+  '愿意，¥10-30/月',
+  '愿意，¥30+/月',
+  '看功能再说',
+] as const;
+
+const SURVEY_Q5_OPTIONS = [
+  '任务/工作安排',
+  '饮食和补剂建议',
+  '运动计划',
+  '情绪管理',
+] as const;
+
+const createEmptySurveyResponse = (): CycleSurveyResponse => ({
+  q1TrackingMethod: '',
+  q1TrackingMethodOther: '',
+  q2EfficiencyChange: '',
+  q3WouldUseCycleTool: '',
+  q4PaymentWillingness: '',
+  q5ImprovementAreas: [],
+  q6AlmostClosedMoment: '',
+  q7FeatureWouldNotReuse: '',
+  q8ComplaintLine: '',
+});
+
+const createSurveyCycleId = (date: string) => `survey_cycle_${date}`;
+
+const getDaysSince = (isoDate?: string) => {
+  if (!isoDate) return Number.POSITIVE_INFINITY;
+  const start = new Date(isoDate);
+  const today = new Date();
+  start.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
+  return Math.floor((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+};
+
+const mapAgeToRange = (age?: number) => {
+  if (!age || age <= 0) return null;
+  if (age < 20) return '<20';
+  if (age < 30) return '20-29';
+  if (age < 40) return '30-39';
+  if (age < 50) return '40-49';
+  return '50+';
+};
+const mapRangeToAge = (ageRange?: string | null) => {
+  if (!ageRange) return undefined;
+  if (ageRange === '<20') return 19;
+  if (ageRange === '20-29') return 25;
+  if (ageRange === '30-39') return 35;
+  if (ageRange === '40-49') return 45;
+  if (ageRange === '50+') return 50;
+  return undefined;
+};
+
+const getAuthErrorMessage = (error: unknown) => {
+  const msg = (error as { message?: string })?.message || '未知错误';
+  const lower = msg.toLowerCase();
+  if (lower.includes('invalid login credentials')) return '登录失败：邮箱或密码错误';
+  if (lower.includes('email not confirmed')) return '登录失败：邮箱未验证，请先完成邮箱确认';
+  if (lower.includes('user already registered')) return '注册失败：该邮箱已存在';
+  if (lower.includes('password should be at least')) return '注册失败：密码强度不足，请至少 6 位';
+  if (lower.includes('network')) return '网络异常，请稍后重试';
+  return msg;
+};
 
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [calendarStatus, setCalendarStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   
   // Logs
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
@@ -27,12 +131,27 @@ export default function App() {
   const [showSOSLevel, setShowSOSLevel] = useState(false);
   const [sosLevel, setSOSLevel] = useState<1 | 2 | 3 | null>(null);
   const [sosDismissedToday, setSosDismissedToday] = useState(false);
+  const [surveyStatusByCycle, setSurveyStatusByCycle] = useState<CycleSurveyStatusByCycle>({});
+  const [showCycleSurvey, setShowCycleSurvey] = useState(false);
+  const [surveyForm, setSurveyForm] = useState<CycleSurveyResponse>(createEmptySurveyResponse());
 
   // PMS Bestie state
+  const [showCelebration, setShowCelebration] = useState(false);
   const [showPMSPrompt, setShowPMSPrompt] = useState(false);
   const [showPMSSelect, setShowPMSSelect] = useState(false);
   const [pmsSession, setPmsSession] = useState<PMSChatSession | null>(null);
   const [showPMSChat, setShowPMSChat] = useState(false);
+  const [isChangingBestie, setIsChangingBestie] = useState(false);
+
+  // Supabase auth + sync state
+  const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [lastSignupEmail, setLastSignupEmail] = useState('');
+  const [cycleSyncError, setCycleSyncError] = useState<string | null>(null);
 
   useEffect(() => {
     // Load data from local storage
@@ -58,25 +177,182 @@ export default function App() {
     const storedIntervention = localStorage.getItem('interventionState');
     if (storedIntervention) setInterventionState(JSON.parse(storedIntervention));
 
+    const storedSurveyStatus = localStorage.getItem(SURVEY_STORAGE_KEY);
+    if (storedSurveyStatus) setSurveyStatusByCycle(JSON.parse(storedSurveyStatus));
+
     const sosDismissedDate = localStorage.getItem('sosDismissedDate');
     const todayStr = new Date().toDateString();
     if (sosDismissedDate === todayStr) setSosDismissedToday(true);
 
-    // Load existing PMS chat session for today
-    const todayDateStr = new Date().toISOString().split('T')[0];
-    const existingPmsSession = localStorage.getItem(`pmsChatSession_${todayDateStr}`);
-    if (existingPmsSession) {
-      setPmsSession(JSON.parse(existingPmsSession));
+    // Privacy: purge any legacy PMS chat plaintext from localStorage
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('pmsChatSession_'))
+        .forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore
     }
   }, []);
 
-  const saveCycleData = (data: CycleData) => {
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setCycleSyncError(getSupabaseConfigError());
+      return;
+    }
+
+    let cancelled = false;
+
+    const hydrateFromCloud = async (uid: string) => {
+      const [remoteCycle, remoteProfile] = await Promise.all([
+        fetchUserCycleState(uid),
+        fetchUserProfile(uid),
+      ]);
+
+      if (cancelled) return;
+
+      const localRaw = localStorage.getItem('cycleData');
+      const localCycle: CycleData | null = localRaw ? JSON.parse(localRaw) : cycleData;
+
+      if (!remoteCycle && !remoteProfile && localCycle) {
+        try {
+          const last = localCycle.lastPeriodStartDate || localCycle.startDate;
+          const current = localCycle.currentPeriodStartDate || localCycle.startDate;
+          await upsertUserCycleState({
+            user_id: uid,
+            last_period_start_date: last,
+            cycle_length_days: localCycle.cycleLength,
+            current_period_start_date: current,
+          });
+          await upsertUserProfile(toUserProfileRow(uid, localCycle));
+          setCycleSyncError(null);
+        } catch (err) {
+          setCycleSyncError('首次云端迁移失败，本地数据已保留，可稍后重试');
+          console.warn('[supabase] first-login migration failed', err);
+        }
+        return;
+      }
+
+      if (remoteCycle) {
+        setCycleData((prev) => {
+          const merged: CycleData = {
+            ...(prev || localCycle || { startDate: remoteCycle.current_period_start_date, cycleLength: remoteCycle.cycle_length_days }),
+            startDate: remoteCycle.current_period_start_date,
+            cycleLength: remoteCycle.cycle_length_days,
+            lastPeriodStartDate: remoteCycle.last_period_start_date,
+            currentPeriodStartDate: remoteCycle.current_period_start_date,
+          };
+          localStorage.setItem('cycleData', JSON.stringify(merged));
+          return merged;
+        });
+      }
+
+      if (remoteProfile) {
+        setCycleData((prev) => {
+          const base = prev || localCycle;
+          if (!base) return base;
+          const merged: CycleData = {
+            ...base,
+            lastPeriodStartDate: remoteProfile.last_period_start_date,
+            currentPeriodStartDate: base.currentPeriodStartDate || base.startDate,
+            cycleLength: remoteProfile.cycle_length_days,
+            profile: {
+              age: mapRangeToAge(remoteProfile.age_range),
+              specialCondition: (remoteProfile.special_cycle_mode as { specialCondition?: SpecialCondition } | null)?.specialCondition || base.profile?.specialCondition || 'none',
+              fitnessGoal: base.profile?.fitnessGoal || 'maintain',
+              mySupplements: Array.isArray(remoteProfile.supplement_library) ? remoteProfile.supplement_library as string[] : base.profile?.mySupplements || [],
+              improvementGoals: Array.isArray(remoteProfile.goals_or_issues) ? remoteProfile.goals_or_issues as string[] : base.profile?.improvementGoals || [],
+              pmsEnabled: base.profile?.pmsEnabled ?? false,
+            },
+          };
+          localStorage.setItem('cycleData', JSON.stringify(merged));
+          return merged;
+        });
+      }
+
+      if (remoteCycle || remoteProfile) {
+        setCycleSyncError(null);
+        setShowSettings(false);
+      }
+    };
+
+    (async () => {
+      try {
+        const uid = await getCurrentUserId();
+        if (cancelled || !uid) return;
+        setSupabaseUserId(uid);
+        await hydrateFromCloud(uid);
+      } catch (err) {
+        if (!cancelled) setCycleSyncError('云端同步失败，已使用本地数据');
+        console.warn('[supabase] hydrate failed', err);
+      }
+    })();
+
+    const { data: { subscription } } = onSupabaseAuthStateChange(async (event, session) => {
+      if (cancelled) return;
+      const uid = session?.user?.id ?? null;
+      setSupabaseUserId(uid);
+
+      if (uid) {
+        try {
+          setCycleSyncError(null);
+          await hydrateFromCloud(uid);
+        } catch (err) {
+          setCycleSyncError('云端同步失败，已使用本地数据');
+          console.warn('[supabase] auth hydrate failed', err);
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setAuthMessage('已退出登录，本地功能仍可使用');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const toUserProfileRow = (uid: string, data: CycleData) => {
+    const ageRange = mapAgeToRange(data.profile?.age);
+    return {
+      user_id: uid,
+      last_period_start_date: data.lastPeriodStartDate || data.startDate,
+      cycle_length_days: data.cycleLength,
+      age_range: ageRange,
+      supplement_library: data.profile?.mySupplements || [],
+      goals_or_issues: data.profile?.improvementGoals || [],
+      special_cycle_mode: {
+        specialCondition: data.profile?.specialCondition || 'none',
+      },
+    };
+  };
+
+  const saveCycleData = async (data: CycleData) => {
     setCycleData(data);
     localStorage.setItem('cycleData', JSON.stringify(data));
     setShowSettings(false);
-  };
 
-  if (!cycleData && !showSettings) return null;
+    if (!isSupabaseConfigured) return;
+    if (!supabaseUserId) {
+      setCycleSyncError('未登录账号：本次设置已保存到本地，登录后可同步云端');
+      return;
+    }
+
+    try {
+      const last = data.lastPeriodStartDate || data.startDate;
+      const current = data.currentPeriodStartDate || data.startDate;
+      await upsertUserCycleState({
+        user_id: supabaseUserId,
+        last_period_start_date: last,
+        cycle_length_days: data.cycleLength,
+        current_period_start_date: current,
+      });
+      await upsertUserProfile(toUserProfileRow(supabaseUserId, data));
+      setCycleSyncError(null);
+    } catch (err) {
+      setCycleSyncError('云端同步失败，本次设置已保存到本地');
+      console.warn('[supabase] upsert failed', err);
+    }
+  };
 
   const today = new Date();
   const todayStr = formatDate(today);
@@ -129,23 +405,157 @@ export default function App() {
     return null;
   })();
 
+  const periodHistoryAscending = [...periodHistory].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
+
+  const completedSurveyCycles = periodHistoryAscending.slice(1).map((record, index) => ({
+    cycleId: createSurveyCycleId(record.date),
+    cycleNumber: index + 1,
+    recordDate: record.date,
+  }));
+
+  const completedSurveyCycleByDate = completedSurveyCycles.reduce((acc, cycle) => {
+    acc[cycle.recordDate] = cycle;
+    return acc;
+  }, {} as Record<string, { cycleId: string; cycleNumber: number; recordDate: string }>);
+
+  const latestCompletedSurveyCycle = completedSurveyCycles[completedSurveyCycles.length - 1] ?? null;
+  const latestSurveyState = latestCompletedSurveyCycle
+    ? surveyStatusByCycle[latestCompletedSurveyCycle.cycleId] ?? { status: 'not_shown', dismissCount: 0 }
+    : null;
+  const isCurrentPeriodEnded = currentPhaseKey !== 'Menstrual' && cycleDay !== 1;
+  const surveyCooldownPassed = latestSurveyState
+    ? getDaysSince(latestSurveyState.lastDismissedAt) >= SURVEY_COOLDOWN_DAYS
+    : false;
+
+  const shouldPromoteSurveyToShown = Boolean(
+    latestCompletedSurveyCycle
+    && latestSurveyState
+    && periodHistory.length >= 2
+    && isCurrentPeriodEnded
+    && latestSurveyState.status !== 'completed'
+    && (
+      latestSurveyState.status === 'not_shown'
+      || (
+        latestSurveyState.status === 'dismissed'
+        && latestSurveyState.dismissCount < 2
+        && surveyCooldownPassed
+      )
+    )
+  );
+
+  const shouldShowSurveyInvite = Boolean(
+    latestCompletedSurveyCycle
+    && latestSurveyState
+    && isCurrentPeriodEnded
+    && latestSurveyState.status === 'shown'
+    && latestSurveyState.dismissCount < 2
+    && !showCycleSurvey
+  );
+
+  const canSubmitSurvey = Boolean(
+    surveyForm.q1TrackingMethod
+    && surveyForm.q2EfficiencyChange
+    && surveyForm.q3WouldUseCycleTool
+    && surveyForm.q4PaymentWillingness
+    && surveyForm.q5ImprovementAreas.length > 0
+    && (surveyForm.q1TrackingMethod !== '其他' || surveyForm.q1TrackingMethodOther?.trim())
+  );
+
+  const updateSurveyStatusByCycle = (
+    cycleId: string,
+    updater: (current: CycleSurveyStatusByCycle[string]) => CycleSurveyStatusByCycle[string]
+  ) => {
+    setSurveyStatusByCycle((prev) => {
+      const current = prev[cycleId] ?? { status: 'not_shown', dismissCount: 0 };
+      const nextCycleState = updater(current);
+      const next = { ...prev, [cycleId]: nextCycleState };
+      localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!latestCompletedSurveyCycle || !shouldPromoteSurveyToShown) return;
+
+    setSurveyStatusByCycle((prev) => {
+      const current = prev[latestCompletedSurveyCycle.cycleId] ?? { status: 'not_shown', dismissCount: 0 };
+      if (current.status === 'shown' && current.lastShownAt === todayStr) return prev;
+
+      const next = {
+        ...prev,
+        [latestCompletedSurveyCycle.cycleId]: {
+          ...current,
+          status: 'shown',
+          lastShownAt: todayStr,
+        },
+      };
+      localStorage.setItem(SURVEY_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, [latestCompletedSurveyCycle, shouldPromoteSurveyToShown, todayStr]);
+
   // --- Handlers ---
 
   const handleRecordPeriod = () => {
     const today = formatDate(new Date());
     if (periodHistory.some(r => r.date === today)) return;
 
-    const sorted = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    // 庆祝检测：在更新 startDate 之前，用旧数据判断是否落在预测窗口 ±2 天内
+    if (cycleData) {
+      const predicted = new Date(cycleData.startDate);
+      predicted.setDate(predicted.getDate() + cycleData.cycleLength);
+      const diffDays = Math.abs(Math.round(
+        (new Date(today).getTime() - predicted.getTime()) / (1000 * 60 * 60 * 24)
+      ));
+      if (diffDays <= 2) setShowCelebration(true);
+    }
+
+    const seededHistory = (() => {
+      if (!cycleData || periodHistory.length > 0 || cycleData.startDate === today) return periodHistory;
+      return [{ id: `seed-${cycleData.startDate}`, date: cycleData.startDate }, ...periodHistory];
+    })();
+
+    const sorted = [...seededHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const last = sorted[0];
     const newRecord: PeriodRecord = { id: Date.now().toString(), date: today };
-    const newHistory = [...periodHistory, newRecord];
+    const newHistory = [...seededHistory, newRecord];
     setPeriodHistory(newHistory);
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
 
     if (cycleData) {
-      const updated = { ...cycleData, startDate: today };
+      const previousCurrent = cycleData.currentPeriodStartDate || cycleData.startDate;
+      const updated: CycleData = {
+        ...cycleData,
+        startDate: today,
+        lastPeriodStartDate: previousCurrent,
+        currentPeriodStartDate: today,
+      };
       setCycleData(updated);
       localStorage.setItem('cycleData', JSON.stringify(updated));
+
+      if (isSupabaseConfigured) {
+        (async () => {
+          try {
+            if (!supabaseUserId) {
+              setCycleSyncError('未登录账号：本次经期已记录到本地，登录后可同步云端');
+              return;
+            }
+            await upsertUserCycleState({
+              user_id: supabaseUserId,
+              last_period_start_date: previousCurrent,
+              cycle_length_days: updated.cycleLength,
+              current_period_start_date: today,
+            });
+            await upsertUserProfile(toUserProfileRow(supabaseUserId, updated));
+            setCycleSyncError(null);
+          } catch (err) {
+            setCycleSyncError('云端同步失败，本地已记录');
+            console.warn('[supabase] record-period upsert failed', err);
+          }
+        })();
+      }
     }
 
     if (last) {
@@ -335,32 +745,155 @@ export default function App() {
     localStorage.setItem('supplementLogs', JSON.stringify(newLogs));
   };
 
-  const handleWriteToCalendar = async () => {
-    if (!cycleData) return;
-    setCalendarStatus('loading');
-    try {
-      const res = await fetch('/api/calendar/today-advice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phaseName: currentPhase.name,
-          cycleDay,
-          advice: currentPhase.task,
-          shortAdvice: currentPhase.shortAdvice,
-        }),
-      });
-      const data = await res.json();
-      setCalendarStatus(data.ok ? 'success' : 'error');
-    } catch {
-      setCalendarStatus('error');
-    }
-    setTimeout(() => setCalendarStatus('idle'), 3000);
-  };
-
   const dismissSOSForToday = () => {
     const todayStr = new Date().toDateString();
     localStorage.setItem('sosDismissedDate', todayStr);
     setSosDismissedToday(true);
+  };
+
+  const openCycleSurvey = () => {
+    setSurveyForm(latestSurveyState?.response ?? createEmptySurveyResponse());
+    setShowCycleSurvey(true);
+  };
+
+  const dismissCycleSurvey = () => {
+    if (!latestCompletedSurveyCycle) {
+      setShowCycleSurvey(false);
+      return;
+    }
+
+    updateSurveyStatusByCycle(latestCompletedSurveyCycle.cycleId, (current) => ({
+      ...current,
+      status: 'dismissed',
+      dismissCount: (current.dismissCount ?? 0) + 1,
+      lastDismissedAt: todayStr,
+    }));
+    setShowCycleSurvey(false);
+  };
+
+  const handleSurveyFormChange = <K extends keyof CycleSurveyResponse>(key: K, value: CycleSurveyResponse[K]) => {
+    setSurveyForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSurveyToggleArea = (area: string) => {
+    setSurveyForm((prev) => ({
+      ...prev,
+      q5ImprovementAreas: prev.q5ImprovementAreas.includes(area)
+        ? prev.q5ImprovementAreas.filter((item) => item !== area)
+        : [...prev.q5ImprovementAreas, area],
+    }));
+  };
+
+  const handleSubmitSurvey = async () => {
+    if (!latestCompletedSurveyCycle || !canSubmitSurvey) return;
+
+    const response: CycleSurveyResponse = {
+      ...surveyForm,
+      q1TrackingMethodOther: surveyForm.q1TrackingMethod === '其他'
+        ? surveyForm.q1TrackingMethodOther?.trim() || ''
+        : '',
+      q6AlmostClosedMoment: surveyForm.q6AlmostClosedMoment.trim(),
+      q7FeatureWouldNotReuse: surveyForm.q7FeatureWouldNotReuse.trim(),
+      q8ComplaintLine: surveyForm.q8ComplaintLine.trim(),
+    };
+
+    updateSurveyStatusByCycle(latestCompletedSurveyCycle.cycleId, (current) => ({
+      ...current,
+      status: 'completed',
+      completedAt: todayStr,
+      response,
+    }));
+
+    if (isSupabaseConfigured && supabaseUserId) {
+      try {
+        await insertSurveyResponse({
+          user_id: supabaseUserId,
+          answers: {
+            cycle_id: latestCompletedSurveyCycle.cycleId,
+            cycle_number: latestCompletedSurveyCycle.cycleNumber,
+            ...response,
+          },
+          survey_version: 'v1',
+        });
+      } catch (error) {
+        setCycleSyncError(`问卷云端保存失败：${getAuthErrorMessage(error)}，本地结果已保留`);
+      }
+    } else if (isSupabaseConfigured && !supabaseUserId) {
+      setCycleSyncError('未登录账号：问卷仅保存在本地，登录后可继续提交到云端');
+    }
+
+    setShowCycleSurvey(false);
+    setSurveyForm(createEmptySurveyResponse());
+  };
+
+  const handleAuthSubmit = async () => {
+    if (!isSupabaseConfigured) {
+      setAuthMessage(getSupabaseConfigError());
+      return;
+    }
+
+    const email = authEmail.trim();
+    if (!email || !authPassword) {
+      setAuthMessage('请输入邮箱和密码');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+
+    try {
+      if (authMode === 'signup') {
+        const data = await signUpWithEmail(email, authPassword);
+        setLastSignupEmail(email);
+        if (!data.session) {
+          setAuthMessage('注册成功，请前往邮箱完成验证后再登录；如未收到请检查垃圾箱并重发');
+        } else {
+          setAuthMessage('注册并登录成功');
+        }
+      } else {
+        await signInWithEmail(email, authPassword);
+        setAuthMessage('登录成功');
+      }
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAuthSignOut = async () => {
+    setAuthLoading(true);
+    try {
+      await signOutFromSupabase();
+      setSupabaseUserId(null);
+      setAuthMessage('已退出登录');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendSignupMail = async () => {
+    if (!lastSignupEmail) {
+      setAuthMessage('请先完成一次注册');
+      return;
+    }
+
+    try {
+      await resendSignupConfirmation(lastSignupEmail);
+      setAuthMessage('确认邮件已重发，请检查收件箱和垃圾箱');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    }
+  };
+
+  const handleRetryCloudSync = async () => {
+    if (!cycleData || !supabaseUserId) {
+      setCycleSyncError('请先登录账号后重试云端同步');
+      return;
+    }
+    await saveCycleData(cycleData);
   };
 
   const SOSInitModal = () => (
@@ -532,6 +1065,118 @@ export default function App() {
     </motion.div>
   );
 
+  const renderCycleSurveyModal = () => (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex justify-between items-center mb-2">
+          <div>
+            <h2 className="text-xl font-serif font-medium">周期结束小问卷</h2>
+            <p className="text-xs text-gray-400 mt-1">几分钟就好，可稍后，不影响继续使用。</p>
+          </div>
+          <button onClick={dismissCycleSurvey} className="p-2 bg-gray-100 rounded-full">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-6 mt-5">
+          <SurveySingleChoiceQuestion
+            title="Q1 你现在用什么方式记录经期？"
+            options={SURVEY_Q1_OPTIONS}
+            value={surveyForm.q1TrackingMethod}
+            onChange={(value) => handleSurveyFormChange('q1TrackingMethod', value)}
+          />
+          {surveyForm.q1TrackingMethod === '其他' && (
+            <input
+              type="text"
+              value={surveyForm.q1TrackingMethodOther || ''}
+              onChange={(e) => handleSurveyFormChange('q1TrackingMethodOther', e.target.value)}
+              placeholder="请简单写一下"
+              className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+            />
+          )}
+
+          <SurveySingleChoiceQuestion
+            title="Q2 经期前后你的工作/学习效率会变化吗？"
+            options={SURVEY_Q2_OPTIONS}
+            value={surveyForm.q2EfficiencyChange}
+            onChange={(value) => handleSurveyFormChange('q2EfficiencyChange', value)}
+          />
+
+          <SurveySingleChoiceQuestion
+            title="Q3 如果有一个工具能结合周期给建议/安排，你会用吗？"
+            options={SURVEY_Q3_OPTIONS}
+            value={surveyForm.q3WouldUseCycleTool}
+            onChange={(value) => handleSurveyFormChange('q3WouldUseCycleTool', value)}
+          />
+
+          <SurveySingleChoiceQuestion
+            title="Q4 付费意愿"
+            options={SURVEY_Q4_OPTIONS}
+            value={surveyForm.q4PaymentWillingness}
+            onChange={(value) => handleSurveyFormChange('q4PaymentWillingness', value)}
+          />
+
+          <SurveyMultiChoiceQuestion
+            title="Q5 你最想改善的是哪一块？（多选）"
+            options={SURVEY_Q5_OPTIONS}
+            values={surveyForm.q5ImprovementAreas}
+            onToggle={handleSurveyToggleArea}
+          />
+
+          <SurveyTextQuestion
+            title="Q6 用这个 App 的这几天，有没有哪个瞬间你差点想关掉它，或者觉得“这什么玩意儿”？请具体写：哪一页、哪个按钮、哪句话。"
+            value={surveyForm.q6AlmostClosedMoment}
+            onChange={(value) => handleSurveyFormChange('q6AlmostClosedMoment', value)}
+          />
+
+          <SurveyTextQuestion
+            title="Q7 哪个功能你觉得不会再用第二次，或者根本没搞懂它想干嘛？请写功能名 + 原因。"
+            value={surveyForm.q7FeatureWouldNotReuse}
+            onChange={(value) => handleSurveyFormChange('q7FeatureWouldNotReuse', value)}
+          />
+
+          <SurveyTextQuestion
+            title="Q8 用 App 时你脑子里有没有闪过一句很想吐槽的话？请原样写下来。"
+            value={surveyForm.q8ComplaintLine}
+            onChange={(value) => handleSurveyFormChange('q8ComplaintLine', value)}
+          />
+        </div>
+
+        <div className="flex gap-3 mt-6">
+          <button
+            onClick={dismissCycleSurvey}
+            className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            稍后再说
+          </button>
+          <button
+            onClick={handleSubmitSurvey}
+            disabled={!canSubmitSurvey}
+            className={cn(
+              'flex-1 rounded-xl py-3 font-medium transition-colors',
+              canSubmitSurvey
+                ? 'bg-[#87A878] text-white hover:bg-[#6d8f60]'
+                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+            )}
+          >
+            提交问卷
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+
   return (
     <div className="min-h-screen pb-20">
       {/* Header */}
@@ -628,22 +1273,123 @@ export default function App() {
           </button>
         )}
 
-        {interventionState && !interventionState.active && (
-          <div className="mt-3 p-3 bg-purple-50 border border-purple-200 rounded-xl">
-            {new Date(interventionState.suggestedStartDate) > new Date(todayStr) ? (
-              <p className="text-sm text-purple-700">
-                💊 距建议服药还有 {Math.ceil((new Date(interventionState.suggestedStartDate).getTime() - new Date(todayStr).getTime()) / (1000 * 60 * 60 * 24))} 天（{interventionState.suggestedStartDate}）
-              </p>
-            ) : (
+        {shouldShowSurveyInvite && latestCompletedSurveyCycle && (
+          <div className="mt-3 p-4 bg-white border border-[#87A878]/20 rounded-2xl shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-gray-900">这一轮周期已经走完了。</p>
+                <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  如果你愿意，花 2-3 分钟告诉我们这段体验哪里顺手、哪里别扭。可稍后，不影响继续使用。
+                </p>
+              </div>
+              <button onClick={dismissCycleSurvey} className="p-1.5 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors">
+                <X className="w-3.5 h-3.5 text-gray-500" />
+              </button>
+            </div>
+            <div className="flex gap-2 mt-4">
               <button
-                onClick={handleStartMedication}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+                onClick={openCycleSurvey}
+                className="flex-1 bg-[#87A878] text-white rounded-xl py-2.5 text-sm font-medium hover:bg-[#6d8f60] transition-colors"
               >
-                💊 今天开始服药
+                去填写
+              </button>
+              <button
+                onClick={dismissCycleSurvey}
+                className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-2.5 text-sm font-medium hover:bg-gray-200 transition-colors"
+              >
+                稍后再说
+              </button>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-2">第 {latestCompletedSurveyCycle.cycleNumber} 周期</p>
+          </div>
+        )}
+
+        {cycleSyncError && (
+          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
+            <p>{cycleSyncError}</p>
+            <button
+              onClick={handleRetryCloudSync}
+              className="mt-2 text-xs underline text-amber-800 hover:text-amber-900"
+            >
+              稍后重试云端同步
+            </button>
+          </div>
+        )}
+
+        <div className="mt-3 p-3 bg-white border border-black/5 rounded-xl">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-gray-600">
+              {supabaseUserId ? '账号已登录，设置与问卷将同步到云端' : '未登录：当前可继续本地使用，登录后可绑定云端'}
+            </p>
+            {supabaseUserId && (
+              <button
+                onClick={handleAuthSignOut}
+                disabled={authLoading}
+                className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-60"
+              >
+                退出
               </button>
             )}
           </div>
-        )}
+
+          {!supabaseUserId && (
+            <div className="mt-3 space-y-2">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('login')}
+                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                >
+                  登录
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('signup')}
+                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                >
+                  注册
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="邮箱"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                />
+                <input
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="密码（至少 6 位）"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  onClick={handleAuthSubmit}
+                  disabled={authLoading}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
+                >
+                  {authMode === 'signup' ? '注册' : '登录'}
+                </button>
+                <button
+                  onClick={handleResendSignupMail}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
+                >
+                  重发确认邮件
+                </button>
+              </div>
+            </div>
+          )}
+
+          {authMessage && (
+            <p className="mt-2 text-xs text-gray-600">{authMessage}</p>
+          )}
+        </div>
       </header>
 
       <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
@@ -775,26 +1521,7 @@ export default function App() {
               {interventionState?.active ? (
                 <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
               ) : (
-                <>
-                  <TaskPilotDisplay phase={currentPhaseKey} />
-                  <button
-                    onClick={handleWriteToCalendar}
-                    disabled={calendarStatus === 'loading'}
-                    className={cn(
-                      "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all mt-4",
-                      calendarStatus === 'success' && "bg-emerald-100 text-emerald-700",
-                      calendarStatus === 'error' && "bg-red-100 text-red-700",
-                      (calendarStatus === 'idle' || calendarStatus === 'loading') && "bg-[#87A878]/10 text-[#87A878] hover:bg-[#87A878]/20",
-                      calendarStatus === 'loading' && "opacity-60 cursor-not-allowed"
-                    )}
-                  >
-                    <CalendarPlus className="w-4 h-4" />
-                    {calendarStatus === 'loading' && '写入中…'}
-                    {calendarStatus === 'success' && '已写入飞书日历'}
-                    {calendarStatus === 'error' && '写入失败，请重试'}
-                    {calendarStatus === 'idle' && '写入今日飞书日历'}
-                  </button>
-                </>
+                <TaskPilotDisplay phase={currentPhaseKey} />
               )}
             </ModuleCard>
             {/* Module F: Period History */}
@@ -809,13 +1536,22 @@ export default function App() {
                         ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
                         : null;
                       const isAbnormal = interval !== null && (interval < 18 || interval > 40);
+                      const cycleMeta = completedSurveyCycleByDate[record.date];
+                      const surveyState = cycleMeta ? surveyStatusByCycle[cycleMeta.cycleId] : null;
                       return (
-                        <div key={record.id} className="flex items-center justify-between p-3 bg-white rounded-xl border border-black/5 shadow-sm">
-                          <span className="text-sm text-gray-700">{record.date}</span>
-                          {interval !== null && (
-                            <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
-                              距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
-                            </span>
+                        <div key={record.id} className="p-3 bg-white rounded-xl border border-black/5 shadow-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm text-gray-700">{record.date}</span>
+                            {interval !== null && (
+                              <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
+                                距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
+                              </span>
+                            )}
+                          </div>
+                          {cycleMeta && surveyState?.status === 'completed' && (
+                            <p className="text-xs text-[#4a6e3d] mt-2 bg-[#87A878]/10 rounded-lg px-2.5 py-1.5 inline-block">
+                              第 {cycleMeta.cycleNumber} 周期问卷已完成
+                            </p>
                           )}
                         </div>
                       );
@@ -860,6 +1596,13 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Celebration Modal */}
+      <AnimatePresence>
+        {showCelebration && (
+          <CelebrationModal onClose={() => setShowCelebration(false)} />
+        )}
+      </AnimatePresence>
+
       {/* Event Date Modal */}
       <AnimatePresence>
         {showEventDateModal && (
@@ -889,6 +1632,10 @@ export default function App() {
         {sosLevel === 3 && <SOSLevel3Modal />}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {showCycleSurvey && renderCycleSurveyModal()}
+      </AnimatePresence>
+
       {/* PMS Bestie Modals */}
       <AnimatePresence>
         {showPMSPrompt && (
@@ -908,11 +1655,16 @@ export default function App() {
             onClose={() => setShowPMSSelect(false)}
             onConfirm={(besties) => {
               setShowPMSSelect(false);
-              const sessionKey = `pmsChatSession_${todayStr}`;
-              const existingRaw = localStorage.getItem(sessionKey);
-              if (existingRaw) {
-                const existing: PMSChatSession = JSON.parse(existingRaw);
-                setPmsSession(existing);
+              // Privacy: PMS chat lives only in memory for the current session.
+              if (isChangingBestie && pmsSession) {
+                const updatedSession: PMSChatSession = {
+                  ...pmsSession,
+                  selectedBesties: besties,
+                  messages: [],
+                  isGroupMode: besties.length > 1,
+                };
+                setPmsSession(updatedSession);
+                setIsChangingBestie(false);
               } else {
                 const newSession: PMSChatSession = {
                   date: todayStr,
@@ -922,7 +1674,6 @@ export default function App() {
                   isGroupMode: besties.length > 1,
                 };
                 setPmsSession(newSession);
-                localStorage.setItem(sessionKey, JSON.stringify(newSession));
               }
               setShowPMSChat(true);
             }}
@@ -936,9 +1687,14 @@ export default function App() {
             session={pmsSession}
             todayStr={todayStr}
             onClose={() => setShowPMSChat(false)}
+            onChangeBestie={() => {
+              setShowPMSChat(false);
+              setIsChangingBestie(true);
+              setShowPMSSelect(true);
+            }}
             onSessionUpdate={(updated) => {
+              // Privacy: do NOT persist chat content to localStorage or any DB.
               setPmsSession(updated);
-              localStorage.setItem(`pmsChatSession_${todayStr}`, JSON.stringify(updated));
             }}
           />
         )}
@@ -1337,9 +2093,15 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
   );
 }
 
-function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void, initialData: CycleData | null }) {
-  const [startDate, setStartDate] = useState(initialData?.startDate || formatDate(new Date()));
+function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void | Promise<void>, initialData: CycleData | null }) {
+  const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
+    initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
+  );
+  const [currentPeriodStartDate, setCurrentPeriodStartDate] = useState(
+    initialData?.currentPeriodStartDate || initialData?.startDate || formatDate(new Date())
+  );
   const [cycleLength, setCycleLength] = useState(initialData?.cycleLength?.toString() || '28');
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [age, setAge] = useState(initialData?.profile?.age || 28);
   const [ageInputMode, setAgeInputMode] = useState<'slider' | 'birthdate'>('slider');
   const [birthdate, setBirthdate] = useState('');
@@ -1369,8 +2131,8 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
   };
 
   const completionItems = [
-    { done: !!startDate },
-    { done: !!cycleLength && parseInt(cycleLength) > 0 },
+    { done: !!lastPeriodStartDate && !!currentPeriodStartDate },
+    { done: !!cycleLength && parseInt(cycleLength) > 0 && parseInt(cycleLength) <= 120 },
     { done: !!age },
     { done: mySupplements.length > 0 },
     { done: improvementGoals.length > 0 },
@@ -1388,10 +2150,41 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
     return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
   })();
 
-  const handleSave = () => {
-    onSave({
-      startDate,
+  const validate = (): string | null => {
+    if (!lastPeriodStartDate) return '请填写上一次月经开始日期';
+    if (!currentPeriodStartDate) return '请填写本次月经开始日期';
+    if (new Date(currentPeriodStartDate) < new Date(lastPeriodStartDate)) {
+      return '本次月经开始日期不能早于上一次';
+    }
+    const cl = parseInt(cycleLength);
+    if (!Number.isFinite(cl) || cl <= 0) return '周期长度必须大于 0';
+    if (cl > 120) return '周期长度看起来不太合理（>120 天），请检查';
+    return null;
+  };
+
+  const handleNextFromPage1 = () => {
+    const err = validate();
+    if (err) {
+      setValidationError(err);
+      return;
+    }
+    setValidationError(null);
+    setStep(2);
+  };
+
+  const handleSave = async () => {
+    const err = validate();
+    if (err) {
+      setValidationError(err);
+      setStep(1);
+      return;
+    }
+    setValidationError(null);
+    await onSave({
+      startDate: currentPeriodStartDate,
       cycleLength: parseInt(cycleLength) || 28,
+      lastPeriodStartDate,
+      currentPeriodStartDate,
       profile: {
         age,
         specialCondition,
@@ -1446,24 +2239,45 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
         {step === 1 && (
           <div className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">上次月经开始日期</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">上一次月经开始日期</label>
               <input
                 type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                value={lastPeriodStartDate}
+                max={currentPeriodStartDate || undefined}
+                onChange={(e) => { setLastPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">本次月经开始日期</label>
+              <input
+                type="date"
+                value={currentPeriodStartDate}
+                min={lastPeriodStartDate || undefined}
+                onChange={(e) => { setCurrentPeriodStartDate(e.target.value); setValidationError(null); }}
+                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+              />
+              <p className="text-xs text-gray-400 mt-1">用于计算本次周期天数与预测下次经期</p>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">平均周期长度 (天)</label>
               <input
                 type="number"
+                min={1}
+                max={120}
                 value={cycleLength}
-                onChange={(e) => setCycleLength(e.target.value)}
+                onChange={(e) => { setCycleLength(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
             </div>
+
+            {validationError && (
+              <div className="px-4 py-2 bg-red-50 border border-red-100 rounded-lg text-xs text-red-600">
+                {validationError}
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">年龄 (可选)</label>
@@ -1518,7 +2332,7 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
             </div>
 
             <button
-              onClick={() => setStep(2)}
+              onClick={handleNextFromPage1}
               className="w-full bg-[#87A878] text-white rounded-xl py-4 font-medium mt-4 hover:bg-[#6d8f60] transition-colors"
             >
               下一步：个性化设置 →
@@ -1879,6 +2693,51 @@ function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string
   );
 }
 
+// ── Celebration Modal ─────────────────────────────────────────────────────────
+
+const CELEBRATION_MESSAGES = [
+  '新的周期，新的开始，辛苦啦我的身体。',
+  '欢迎回来🩸 这不是考核日，是身体在和你打招呼。',
+  '月经来访日，给认真生活的你和身体都点个赞。',
+  '今天先温柔一点点，你已经很棒了。',
+  '身体在按自己的节奏前进，这就很好。',
+  '周期更新成功✨ 我们继续按你的节奏来。',
+];
+
+function CelebrationModal({ onClose }: { onClose: () => void }) {
+  const msg = CELEBRATION_MESSAGES[Math.floor(Math.random() * CELEBRATION_MESSAGES.length)];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-6"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0, y: 20 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-7 shadow-2xl text-center"
+      >
+        <div className="text-4xl mb-4">🌸</div>
+        <p className="text-lg font-serif font-medium text-gray-800 leading-relaxed mb-4">
+          {msg}
+        </p>
+        <p className="text-xs text-gray-400 leading-relaxed mb-6 bg-rose-50 rounded-xl px-4 py-3">
+          周期有波动很常见，28天只是参考，不是唯一标准。
+        </p>
+        <button
+          onClick={onClose}
+          className="w-full bg-[#F4A7B9]/20 text-[#c47a8a] rounded-xl py-3 font-medium hover:bg-[#F4A7B9]/30 transition-colors"
+        >
+          谢谢，我知道了 🌿
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 // ── PMS Bestie Modal Components ──────────────────────────────────────────────
 
 function PMSBestiePromptModal({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
@@ -2039,15 +2898,122 @@ function getBestieName(type: BestieType): string {
   return names[type];
 }
 
+function SurveySingleChoiceQuestion({
+  title,
+  options,
+  value,
+  onChange,
+}: {
+  title: string;
+  options: readonly string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <div className="space-y-2">
+        {options.map((option) => {
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onChange(option)}
+              className={cn(
+                'w-full text-left p-3 rounded-xl border transition-all text-sm',
+                selected
+                  ? 'border-[#87A878] bg-[#87A878]/8 text-gray-900'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+              )}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span>{option}</span>
+                <span className={cn(
+                  'w-4 h-4 rounded-full border flex-shrink-0',
+                  selected ? 'border-[#87A878] bg-[#87A878]' : 'border-gray-300'
+                )} />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SurveyMultiChoiceQuestion({
+  title,
+  options,
+  values,
+  onToggle,
+}: {
+  title: string;
+  options: readonly string[];
+  values: string[];
+  onToggle: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <div className="grid grid-cols-2 gap-2">
+        {options.map((option) => {
+          const selected = values.includes(option);
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onToggle(option)}
+              className={cn(
+                'text-sm p-3 rounded-xl border transition-all',
+                selected
+                  ? 'border-[#87A878] bg-[#87A878]/8 text-gray-900'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+              )}
+            >
+              {option}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SurveyTextQuestion({
+  title,
+  value,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <p className="text-sm font-medium text-gray-800 mb-3 leading-relaxed">{title}</p>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={4}
+        className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#87A878]/20 resize-y"
+        placeholder="想写多少都可以"
+      />
+    </div>
+  );
+}
+
 function PMSChatModal({
   session,
   todayStr,
   onClose,
+  onChangeBestie,
   onSessionUpdate,
 }: {
   session: PMSChatSession;
   todayStr: string;
   onClose: () => void;
+  onChangeBestie: () => void;
   onSessionUpdate: (updated: PMSChatSession) => void;
 }) {
   const [inputText, setInputText] = useState('');
@@ -2197,9 +3163,17 @@ function PMSChatModal({
           <h2 className="font-serif text-lg font-medium leading-tight">{headerTitle}</h2>
           <p className="text-xs text-gray-400 mt-0.5">今天已聊 {session.turnCount}/30 轮</p>
         </div>
-        <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors">
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onChangeBestie}
+            className="text-xs text-gray-500 hover:text-gray-700 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 transition-colors"
+          >
+            换搭子
+          </button>
+          <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Messages */}
