@@ -98,3 +98,13 @@ export interface CycleSurveyState {
 }
 
 export type CycleSurveyStatusByCycle = Record<string, CycleSurveyState>;
+
+export interface UserProfileCloudPayload {
+  user_id: string;
+  last_period_start_date: string;
+  cycle_length_days: number;
+  age_range: string | null;
+  supplement_library: string[];
+  goals_or_issues: string[];
+  special_cycle_mode: { specialCondition: SpecialCondition };
+}

@@ -1,6 +1,6 @@
 # CycleFlow
 
-CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目：前端根据用户的周期、阶段、特殊状态与目标，生成饮食 / 补剂 / 情绪 / 运动 / 工作建议；后端目前只承担 PMS Bestie AI 对话能力。
+CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目：前端根据用户的周期、阶段、特殊状态与目标，生成饮食 / 补剂 / 情绪 / 运动 / 工作建议；后端承担 PMS Bestie AI 对话能力；Supabase 承担邮箱认证、账号绑定设置与问卷结构化入库。
 
 这个 README 的目标不是营销，而是**给接手的前端同学一个真实可用的交接说明**：看完即可知道项目现在能做什么、代码在哪、哪些地方不能误改、前后端是怎么接起来的。
 
@@ -123,7 +123,6 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 
 持久化：
 - `localStorage.pmsPromptDate`
-- `localStorage.pmsChatSession_YYYY-MM-DD`
 
 ### 9. 动态运动策略
 - 根据 phase 输出运动类型、时长和说明
@@ -271,35 +270,56 @@ CycleFlow 是一个围绕月经周期节律做日常陪伴的轻量全栈项目�
 - `pmsPromptDate`
 - `pmsChatSession_YYYY-MM-DD` — 当日 PMS 聊天（隐私保护，不上传）
 
-### Supabase（云端备份）
-已接入 Supabase 用于周期核心数据的云端持久化：
+### Supabase（云端认证与持久化）
+已接入 Supabase 用于邮箱+密码认证，以及账号绑定数据持久化。
 
 #### 表：`user_cycle_state`
-存储用户的周期设置与最近两次经期记录：
-- `user_id` (uuid, PK) — 匿名用户 ID
-- `last_period_start_date` (date) — 上次月经开始日期
-- `cycle_length_days` (int) — 平均周期长度
-- `current_period_start_date` (date) — 本次月经开始日期
+存储周期核心字段：
+- `user_id` (uuid, PK)
+- `last_period_start_date` (date)
+- `cycle_length_days` (int)
+- `current_period_start_date` (date)
 - `created_at` / `updated_at`
 
-#### 同步策略
-- **写入时机**：用户保存设置 / 记录经期时，同时写 localStorage 和 Supabase
-- **读取时机**：页面加载时，先从 Supabase 读取并回填 localStorage（失败则回退本地）
-- **匿名登录**：使用 Supabase Anonymous Sign-Ins，无需注册
-- **失败降级**：云端写入失败时，仍保证本地数据可用，并显示同步失败提示
+#### 表：`user_profiles`
+存储个人设置白名单字段：
+- `user_id`
+- `last_period_start_date`
+- `cycle_length_days`
+- `age_range`
+- `supplement_library` (jsonb)
+- `goals_or_issues` (jsonb)
+- `special_cycle_mode` (jsonb)
 
-#### 隐私边界
-以下数据**不上传云端**，仅存本地：
-- PMS Bestie 聊天记录（`pmsChatSession_*`）
-- 情绪日志（`moodLogs`）
-- 体重日志（`weightLogs`）
-- 补剂打卡（`supplementLogs`）
-- 问卷回答（`surveyStatusByCycle`）
+#### 表：`survey_responses`
+存储问卷结构化答案：
+- `id`
+- `user_id`
+- `answers` (jsonb)
+- `survey_version`
+- `created_at`
+
+#### 同步策略
+- **登录态**：Supabase Auth 邮箱密码登录，支持刷新后会话恢复
+- **首次登录迁移**：云端无数据且本地有数据时，迁移最小白名单字段到云端
+- **云端优先回填**：云端有数据时，以云端回填前端并同步到本地缓存
+- **失败降级**：任何云端失败都不清空本地数据，允许稍后重试
+
+#### 隐私边界（P0）
+以下数据不入库、不持久化日志、不明文落盘：
+- PMS Bestie 聊天文本
+- prompt/response 原文
+
+以下数据仍仅在本地：
+- `moodLogs`
+- `weightLogs`
+- `supplementLogs`
 
 相关文件：
-- `src/lib/supabase.ts` — Supabase 客户端与匿名登录
-- `supabase/migrations/20260528_user_cycle_state.sql` — 表结构
-- `.env.example` — 需配置 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`
+- `src/lib/supabase.ts` — Supabase 客户端与认证/数据 API
+- `supabase/migrations/20260528_user_cycle_state.sql`
+- `supabase/migrations/20260601_auth_profiles_surveys.sql`
+- `.env.example` — `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`
 
 ## 当前问卷功能的实现口径
 
@@ -507,40 +527,54 @@ Supabase 表结构变更需要同步修改：
 - `src/utils.ts`
 - 现有模块的产品路径
 
-## 当前缺口 / 后续可做但本次没做
+## 部署执行清单（新环境 / 生产）
 
-这些是后续可继续完善的方向：
-- **问卷结果上传 Supabase**（明天的任务：新增 cycle_survey_responses 表）
-- 问卷结果管理后台 / 导出
+按顺序执行以下 SQL：
+
+1. `supabase/migrations/20260528_user_cycle_state.sql`
+2. `supabase/migrations/20260601_auth_profiles_surveys.sql`
+3. 授权 `authenticated` 角色访问业务表：
+
+```sql
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.user_cycle_state to authenticated;
+grant select, insert, update, delete on table public.user_profiles to authenticated;
+grant select, insert, update, delete on table public.survey_responses to authenticated;
+```
+
+> 说明：仅有 RLS policy 不足以完成前端写入，若缺 GRANT 会出现 403（permission denied）。
+
+## 验收查询（SQL）
+
+```sql
+select tablename
+from pg_tables
+where schemaname='public'
+  and tablename in ('user_cycle_state','user_profiles','survey_responses');
+
+select tablename, rowsecurity
+from pg_tables
+where schemaname='public'
+  and tablename in ('user_cycle_state','user_profiles','survey_responses');
+
+select tablename, policyname, cmd
+from pg_policies
+where schemaname='public'
+  and tablename in ('user_profiles','survey_responses')
+order by tablename, policyname;
+```
+
+## 最终交接结论
+
+当前已完成并验证：
+- Supabase 邮箱+密码注册/登录/会话恢复
+- 个人设置白名单字段账号绑定持久化（`user_profiles`）
+- 周期核心字段持久化（`user_cycle_state`）
+- 问卷结构化答案入库（`survey_responses`）
+- 全表 RLS + owner-only policy 生效
+- 隐私 P0：未新增聊天持久化表，PMS 聊天文本不入库
+
+已知后续可迭代项：
+- 问卷后台分析与导出
 - 自动化测试
-- 将 `App.tsx` 拆成更清晰的模块
-- 清理旧的 AI Studio / Gemini 模板残留
-- 给日历接口补真实前端入口
-- 跨设备同步（当前匿名 ID 仅绑定单个浏览器）
-
-## 交接结论
-
-现在这个项目可以被理解成：
-- 一个 **localStorage-first + Supabase 云端备份** 的单页 React 周期陪伴 App
-- 后端只有一个轻量 API：**PMS AI 陪伴**（`/api/pms-chat`）
-- Supabase 仅用于周期核心数据的云端持久化，隐私敏感数据不上传
-- 核心风险不在”不会写新功能”，而在于**误重构 `App.tsx` 或打破前端本地状态协议**
-
-如果接手目标是”继续修前端 / 做 UI 优化 / 补产品细节”，现在已经具备直接开工的信息基础。
-
-## 明天的待办（2026-05-29）
-
-1. **新增 Supabase 表：`cycle_survey_responses`**
-   - 存储周期问卷回答
-   - 字段：`user_id`, `cycle_id`, `response_data`, `submitted_at`
-
-2. **前端对接问卷上传**
-   - 问卷提交时写入 Supabase
-   - 失败降级：仍保存到 `localStorage.surveyStatusByCycle`
-
-3. **人工验证**
-   - 问卷弹出逻辑是否正常
-   - Supabase 读写是否正常
-   - 全流程端到端测试
-
-4. **整理最终交接文档**
+- 在不改行为前提下逐步降低 `App.tsx` 复杂度

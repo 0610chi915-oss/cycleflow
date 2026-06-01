@@ -7,9 +7,18 @@ import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
 import {
   isSupabaseConfigured,
-  ensureAnonymousUser,
+  getSupabaseConfigError,
+  getCurrentUserId,
+  onSupabaseAuthStateChange,
+  signInWithEmail,
+  signOutFromSupabase,
+  signUpWithEmail,
+  resendSignupConfirmation,
   fetchUserCycleState,
   upsertUserCycleState,
+  fetchUserProfile,
+  upsertUserProfile,
+  insertSurveyResponse,
 } from './lib/supabase';
 
 const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
@@ -73,6 +82,35 @@ const getDaysSince = (isoDate?: string) => {
   return Math.floor((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
 };
 
+const mapAgeToRange = (age?: number) => {
+  if (!age || age <= 0) return null;
+  if (age < 20) return '<20';
+  if (age < 30) return '20-29';
+  if (age < 40) return '30-39';
+  if (age < 50) return '40-49';
+  return '50+';
+};
+const mapRangeToAge = (ageRange?: string | null) => {
+  if (!ageRange) return undefined;
+  if (ageRange === '<20') return 19;
+  if (ageRange === '20-29') return 25;
+  if (ageRange === '30-39') return 35;
+  if (ageRange === '40-49') return 45;
+  if (ageRange === '50+') return 50;
+  return undefined;
+};
+
+const getAuthErrorMessage = (error: unknown) => {
+  const msg = (error as { message?: string })?.message || '未知错误';
+  const lower = msg.toLowerCase();
+  if (lower.includes('invalid login credentials')) return '登录失败：邮箱或密码错误';
+  if (lower.includes('email not confirmed')) return '登录失败：邮箱未验证，请先完成邮箱确认';
+  if (lower.includes('user already registered')) return '注册失败：该邮箱已存在';
+  if (lower.includes('password should be at least')) return '注册失败：密码强度不足，请至少 6 位';
+  if (lower.includes('network')) return '网络异常，请稍后重试';
+  return msg;
+};
+
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -105,8 +143,14 @@ export default function App() {
   const [showPMSChat, setShowPMSChat] = useState(false);
   const [isChangingBestie, setIsChangingBestie] = useState(false);
 
-  // Supabase sync state (only for the 3 persisted cycle fields)
+  // Supabase auth + sync state
   const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [lastSignupEmail, setLastSignupEmail] = useState('');
   const [cycleSyncError, setCycleSyncError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -150,66 +194,159 @@ export default function App() {
     }
   }, []);
 
-  // Supabase: anon auth + hydrate the 3 persisted cycle fields.
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const uid = await ensureAnonymousUser();
-        if (cancelled || !uid) {
-          if (!uid) setCycleSyncError('云端同步暂不可用，已使用本地数据');
-          return;
-        }
-        setSupabaseUserId(uid);
-        const remote = await fetchUserCycleState(uid);
-        if (cancelled || !remote) return;
+    if (!isSupabaseConfigured) {
+      setCycleSyncError(getSupabaseConfigError());
+      return;
+    }
 
+    let cancelled = false;
+
+    const hydrateFromCloud = async (uid: string) => {
+      const [remoteCycle, remoteProfile] = await Promise.all([
+        fetchUserCycleState(uid),
+        fetchUserProfile(uid),
+      ]);
+
+      if (cancelled) return;
+
+      const localRaw = localStorage.getItem('cycleData');
+      const localCycle: CycleData | null = localRaw ? JSON.parse(localRaw) : cycleData;
+
+      if (!remoteCycle && !remoteProfile && localCycle) {
+        try {
+          const last = localCycle.lastPeriodStartDate || localCycle.startDate;
+          const current = localCycle.currentPeriodStartDate || localCycle.startDate;
+          await upsertUserCycleState({
+            user_id: uid,
+            last_period_start_date: last,
+            cycle_length_days: localCycle.cycleLength,
+            current_period_start_date: current,
+          });
+          await upsertUserProfile(toUserProfileRow(uid, localCycle));
+          setCycleSyncError(null);
+        } catch (err) {
+          setCycleSyncError('首次云端迁移失败，本地数据已保留，可稍后重试');
+          console.warn('[supabase] first-login migration failed', err);
+        }
+        return;
+      }
+
+      if (remoteCycle) {
         setCycleData((prev) => {
           const merged: CycleData = {
-            ...(prev || { startDate: remote.current_period_start_date, cycleLength: remote.cycle_length_days }),
-            startDate: remote.current_period_start_date,
-            cycleLength: remote.cycle_length_days,
-            lastPeriodStartDate: remote.last_period_start_date,
-            currentPeriodStartDate: remote.current_period_start_date,
+            ...(prev || localCycle || { startDate: remoteCycle.current_period_start_date, cycleLength: remoteCycle.cycle_length_days }),
+            startDate: remoteCycle.current_period_start_date,
+            cycleLength: remoteCycle.cycle_length_days,
+            lastPeriodStartDate: remoteCycle.last_period_start_date,
+            currentPeriodStartDate: remoteCycle.current_period_start_date,
           };
           localStorage.setItem('cycleData', JSON.stringify(merged));
           return merged;
         });
-        // Don't auto-open settings if we have remote data
+      }
+
+      if (remoteProfile) {
+        setCycleData((prev) => {
+          const base = prev || localCycle;
+          if (!base) return base;
+          const merged: CycleData = {
+            ...base,
+            lastPeriodStartDate: remoteProfile.last_period_start_date,
+            currentPeriodStartDate: base.currentPeriodStartDate || base.startDate,
+            cycleLength: remoteProfile.cycle_length_days,
+            profile: {
+              age: mapRangeToAge(remoteProfile.age_range),
+              specialCondition: (remoteProfile.special_cycle_mode as { specialCondition?: SpecialCondition } | null)?.specialCondition || base.profile?.specialCondition || 'none',
+              fitnessGoal: base.profile?.fitnessGoal || 'maintain',
+              mySupplements: Array.isArray(remoteProfile.supplement_library) ? remoteProfile.supplement_library as string[] : base.profile?.mySupplements || [],
+              improvementGoals: Array.isArray(remoteProfile.goals_or_issues) ? remoteProfile.goals_or_issues as string[] : base.profile?.improvementGoals || [],
+              pmsEnabled: base.profile?.pmsEnabled ?? false,
+            },
+          };
+          localStorage.setItem('cycleData', JSON.stringify(merged));
+          return merged;
+        });
+      }
+
+      if (remoteCycle || remoteProfile) {
+        setCycleSyncError(null);
         setShowSettings(false);
+      }
+    };
+
+    (async () => {
+      try {
+        const uid = await getCurrentUserId();
+        if (cancelled || !uid) return;
+        setSupabaseUserId(uid);
+        await hydrateFromCloud(uid);
       } catch (err) {
         if (!cancelled) setCycleSyncError('云端同步失败，已使用本地数据');
         console.warn('[supabase] hydrate failed', err);
       }
     })();
+
+    const { data: { subscription } } = onSupabaseAuthStateChange(async (event, session) => {
+      if (cancelled) return;
+      const uid = session?.user?.id ?? null;
+      setSupabaseUserId(uid);
+
+      if (uid) {
+        try {
+          setCycleSyncError(null);
+          await hydrateFromCloud(uid);
+        } catch (err) {
+          setCycleSyncError('云端同步失败，已使用本地数据');
+          console.warn('[supabase] auth hydrate failed', err);
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setAuthMessage('已退出登录，本地功能仍可使用');
+      }
+    });
+
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
   }, []);
 
+  const toUserProfileRow = (uid: string, data: CycleData) => {
+    const ageRange = mapAgeToRange(data.profile?.age);
+    return {
+      user_id: uid,
+      last_period_start_date: data.lastPeriodStartDate || data.startDate,
+      cycle_length_days: data.cycleLength,
+      age_range: ageRange,
+      supplement_library: data.profile?.mySupplements || [],
+      goals_or_issues: data.profile?.improvementGoals || [],
+      special_cycle_mode: {
+        specialCondition: data.profile?.specialCondition || 'none',
+      },
+    };
+  };
+
   const saveCycleData = async (data: CycleData) => {
-    // Persist locally first so the UI never falls back to a blank state.
     setCycleData(data);
     localStorage.setItem('cycleData', JSON.stringify(data));
     setShowSettings(false);
 
     if (!isSupabaseConfigured) return;
+    if (!supabaseUserId) {
+      setCycleSyncError('未登录账号：本次设置已保存到本地，登录后可同步云端');
+      return;
+    }
+
     try {
-      const uid = supabaseUserId || (await ensureAnonymousUser());
-      if (!uid) {
-        setCycleSyncError('云端同步暂不可用，本次设置已保存到本地');
-        return;
-      }
-      if (!supabaseUserId) setSupabaseUserId(uid);
       const last = data.lastPeriodStartDate || data.startDate;
       const current = data.currentPeriodStartDate || data.startDate;
       await upsertUserCycleState({
-        user_id: uid,
+        user_id: supabaseUserId,
         last_period_start_date: last,
         cycle_length_days: data.cycleLength,
         current_period_start_date: current,
       });
+      await upsertUserProfile(toUserProfileRow(supabaseUserId, data));
       setCycleSyncError(null);
     } catch (err) {
       setCycleSyncError('云端同步失败，本次设置已保存到本地');
@@ -401,15 +538,17 @@ export default function App() {
       if (isSupabaseConfigured) {
         (async () => {
           try {
-            const uid = supabaseUserId || (await ensureAnonymousUser());
-            if (!uid) return;
-            if (!supabaseUserId) setSupabaseUserId(uid);
+            if (!supabaseUserId) {
+              setCycleSyncError('未登录账号：本次经期已记录到本地，登录后可同步云端');
+              return;
+            }
             await upsertUserCycleState({
-              user_id: uid,
+              user_id: supabaseUserId,
               last_period_start_date: previousCurrent,
               cycle_length_days: updated.cycleLength,
               current_period_start_date: today,
             });
+            await upsertUserProfile(toUserProfileRow(supabaseUserId, updated));
             setCycleSyncError(null);
           } catch (err) {
             setCycleSyncError('云端同步失败，本地已记录');
@@ -645,7 +784,7 @@ export default function App() {
     }));
   };
 
-  const handleSubmitSurvey = () => {
+  const handleSubmitSurvey = async () => {
     if (!latestCompletedSurveyCycle || !canSubmitSurvey) return;
 
     const response: CycleSurveyResponse = {
@@ -664,8 +803,97 @@ export default function App() {
       completedAt: todayStr,
       response,
     }));
+
+    if (isSupabaseConfigured && supabaseUserId) {
+      try {
+        await insertSurveyResponse({
+          user_id: supabaseUserId,
+          answers: {
+            cycle_id: latestCompletedSurveyCycle.cycleId,
+            cycle_number: latestCompletedSurveyCycle.cycleNumber,
+            ...response,
+          },
+          survey_version: 'v1',
+        });
+      } catch (error) {
+        setCycleSyncError(`问卷云端保存失败：${getAuthErrorMessage(error)}，本地结果已保留`);
+      }
+    } else if (isSupabaseConfigured && !supabaseUserId) {
+      setCycleSyncError('未登录账号：问卷仅保存在本地，登录后可继续提交到云端');
+    }
+
     setShowCycleSurvey(false);
     setSurveyForm(createEmptySurveyResponse());
+  };
+
+  const handleAuthSubmit = async () => {
+    if (!isSupabaseConfigured) {
+      setAuthMessage(getSupabaseConfigError());
+      return;
+    }
+
+    const email = authEmail.trim();
+    if (!email || !authPassword) {
+      setAuthMessage('请输入邮箱和密码');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+
+    try {
+      if (authMode === 'signup') {
+        const data = await signUpWithEmail(email, authPassword);
+        setLastSignupEmail(email);
+        if (!data.session) {
+          setAuthMessage('注册成功，请前往邮箱完成验证后再登录；如未收到请检查垃圾箱并重发');
+        } else {
+          setAuthMessage('注册并登录成功');
+        }
+      } else {
+        await signInWithEmail(email, authPassword);
+        setAuthMessage('登录成功');
+      }
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleAuthSignOut = async () => {
+    setAuthLoading(true);
+    try {
+      await signOutFromSupabase();
+      setSupabaseUserId(null);
+      setAuthMessage('已退出登录');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendSignupMail = async () => {
+    if (!lastSignupEmail) {
+      setAuthMessage('请先完成一次注册');
+      return;
+    }
+
+    try {
+      await resendSignupConfirmation(lastSignupEmail);
+      setAuthMessage('确认邮件已重发，请检查收件箱和垃圾箱');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    }
+  };
+
+  const handleRetryCloudSync = async () => {
+    if (!cycleData || !supabaseUserId) {
+      setCycleSyncError('请先登录账号后重试云端同步');
+      return;
+    }
+    await saveCycleData(cycleData);
   };
 
   const SOSInitModal = () => (
@@ -837,7 +1065,7 @@ export default function App() {
     </motion.div>
   );
 
-  const CycleSurveyModal = () => (
+  const renderCycleSurveyModal = () => (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -1076,22 +1304,92 @@ export default function App() {
           </div>
         )}
 
-        {interventionState && !interventionState.active && (
-          <div className="mt-3 p-3 bg-purple-50 border border-purple-200 rounded-xl">
-            {new Date(interventionState.suggestedStartDate) > new Date(todayStr) ? (
-              <p className="text-sm text-purple-700">
-                💊 距建议服药还有 {Math.ceil((new Date(interventionState.suggestedStartDate).getTime() - new Date(todayStr).getTime()) / (1000 * 60 * 60 * 24))} 天（{interventionState.suggestedStartDate}）
-              </p>
-            ) : (
+        {cycleSyncError && (
+          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
+            <p>{cycleSyncError}</p>
+            <button
+              onClick={handleRetryCloudSync}
+              className="mt-2 text-xs underline text-amber-800 hover:text-amber-900"
+            >
+              稍后重试云端同步
+            </button>
+          </div>
+        )}
+
+        <div className="mt-3 p-3 bg-white border border-black/5 rounded-xl">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-gray-600">
+              {supabaseUserId ? '账号已登录，设置与问卷将同步到云端' : '未登录：当前可继续本地使用，登录后可绑定云端'}
+            </p>
+            {supabaseUserId && (
               <button
-                onClick={handleStartMedication}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-xl text-sm font-medium hover:bg-purple-700 transition-colors"
+                onClick={handleAuthSignOut}
+                disabled={authLoading}
+                className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-60"
               >
-                💊 今天开始服药
+                退出
               </button>
             )}
           </div>
-        )}
+
+          {!supabaseUserId && (
+            <div className="mt-3 space-y-2">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('login')}
+                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                >
+                  登录
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('signup')}
+                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                >
+                  注册
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="邮箱"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                />
+                <input
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="密码（至少 6 位）"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  onClick={handleAuthSubmit}
+                  disabled={authLoading}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
+                >
+                  {authMode === 'signup' ? '注册' : '登录'}
+                </button>
+                <button
+                  onClick={handleResendSignupMail}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
+                >
+                  重发确认邮件
+                </button>
+              </div>
+            </div>
+          )}
+
+          {authMessage && (
+            <p className="mt-2 text-xs text-gray-600">{authMessage}</p>
+          )}
+        </div>
       </header>
 
       <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
@@ -1335,7 +1633,7 @@ export default function App() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {showCycleSurvey && <CycleSurveyModal />}
+        {showCycleSurvey && renderCycleSurveyModal()}
       </AnimatePresence>
 
       {/* PMS Bestie Modals */}
