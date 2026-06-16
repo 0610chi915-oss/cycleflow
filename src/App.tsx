@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
@@ -896,6 +896,9 @@ export default function App() {
     await saveCycleData(cycleData);
   };
 
+  const supabaseConfigError = getSupabaseConfigError();
+  const hasCloudSyncIssue = Boolean(cycleSyncError && cycleSyncError !== supabaseConfigError);
+
   const SOSInitModal = () => (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
       <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }} className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
@@ -1178,100 +1181,183 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen pb-20">
+    <div className="min-h-screen pb-20 bg-[radial-gradient(circle_at_top,#87A87822,transparent_38%),#fcfcf9]">
       {/* Header */}
-      <header className="pt-12 pb-6 px-6 sticky top-0 bg-[#fcfcf9]/80 backdrop-blur-md z-10 border-b border-black/5">
-        <div className="flex justify-between items-center mb-4">
-          <h1 className="text-3xl font-serif font-medium tracking-tight">CycleFlow</h1>
-          <div className="flex items-center gap-2">
-            {interventionState?.active && (
-              <div className="text-right mr-2">
-                <button
-                  onClick={handleExitIntervention}
-                  className="text-sm text-purple-600 hover:text-purple-700 font-medium transition-colors"
-                >
-                  退出干预模式
-                </button>
-                <p className="text-xs text-gray-500 mt-0.5">停药后经期通常在 2-3 天内到来，注意休息 🌿</p>
-              </div>
-            )}
-            <button onClick={() => setShowSettings(true)} className="p-2 rounded-full hover:bg-black/5 transition-colors">
-              <Settings className="w-5 h-5 text-gray-600" />
+      <header className="px-5 pt-10 pb-5">
+        <div className="max-w-md mx-auto">
+          <div className="flex justify-between items-center mb-5">
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#6d8f60] font-semibold">Today rhythm</p>
+              <h1 className="text-3xl font-serif font-medium tracking-tight">CycleFlow</h1>
+            </div>
+            <button
+              onClick={() => setShowSettings(true)}
+              className="relative w-10 h-10 rounded-full bg-white/85 border border-black/5 shadow-sm flex items-center justify-center hover:bg-white transition-colors"
+              aria-label="打开设置"
+            >
+              <span
+                className={cn(
+                  'absolute right-2 top-2 w-2.5 h-2.5 rounded-full border border-white',
+                  hasCloudSyncIssue
+                    ? 'bg-amber-400'
+                    : supabaseUserId
+                      ? 'bg-[#87A878]'
+                      : 'bg-gray-300'
+                )}
+              />
+              <Settings className="w-5 h-5 text-gray-700" />
             </button>
           </div>
-        </div>
-        
-        {cycleData && (() => {
-          const phaseColors: Record<PhaseKey, string> = {
-            Menstrual: '#F4A7B9',
-            Follicular: '#87A878',
-            Ovulatory: '#F5C842',
-            Luteal: '#9B7EC8',
-          };
-          const phaseColor = phaseColors[currentPhaseKey];
-          return (
-            <motion.div
-              animate={{ opacity: [0.85, 1, 0.85], scale: [1, 1.005, 1] }}
-              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
-              className="p-5 rounded-2xl border transition-colors duration-500"
-              style={{ backgroundColor: `${phaseColor}15`, borderColor: `${phaseColor}40` }}
-            >
-              <div className="flex justify-between items-end">
-                <div>
-                  <p className="text-sm font-medium uppercase tracking-wider mb-1" style={{ color: phaseColor, opacity: 0.8 }}>{currentPhase.enName}</p>
-                  <h2 className="text-2xl font-serif font-semibold" style={{ color: phaseColor }}>{currentPhase.name}</h2>
-                  <p className="text-sm mt-1 opacity-80">{currentPhase.description}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs uppercase tracking-widest opacity-60 mb-1">Day</p>
-                  <p className="text-4xl font-serif font-light leading-none" style={{ color: phaseColor }}>{cycleDay}</p>
-                </div>
-              </div>
-            </motion.div>
-          );
-        })()}
-        {cycleData && (
-          <div className="mt-3">
-            {periodHistory.some(r => r.date === todayStr) ? (
-              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm">
-                <Check className="w-4 h-4" />
-                今日经期已记录
-              </div>
-            ) : (
-              <button
-                onClick={handleRecordPeriod}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm font-medium hover:bg-[#87A878]/20 transition-colors"
+
+          {cycleData && (() => {
+            const phaseColors: Record<PhaseKey, string> = {
+              Menstrual: '#D97790',
+              Follicular: '#87A878',
+              Ovulatory: '#D8A928',
+              Luteal: '#8A75B8',
+            };
+            const phaseColor = phaseColors[currentPhaseKey];
+            const normalizedDay = ((cycleDay - 1) % cycleData.cycleLength) + 1;
+            const progress = Math.min(100, Math.max(4, (normalizedDay / cycleData.cycleLength) * 100));
+            const nextPeriodDate = new Date(cycleData.startDate);
+            nextPeriodDate.setDate(nextPeriodDate.getDate() + cycleData.cycleLength);
+            const currentMood = moodLogs.find(l => l.date === todayStr)?.mood;
+            const checkedSupplementCount = computedSupplements.filter((sup) =>
+              supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked
+            ).length;
+            const todayPrimary = interventionState?.active
+              ? '今天重点：清淡饮食、少咖啡因，给身体一点缓冲。'
+              : currentPhase.task;
+            const phaseSteps: PhaseKey[] = ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'];
+
+            return (
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
+                className="overflow-hidden rounded-[2rem] bg-white/78 border border-white shadow-[0_24px_70px_rgba(74,91,63,0.16)]"
               >
-                <Calendar className="w-4 h-4" />
-                今天来月经了
-              </button>
-            )}
-          </div>
-        )}
-        {currentPhaseKey === 'Menstrual' && !sosDismissedToday && (
-          <button
-            onClick={() => setShowSOSInit(true)}
-            className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-medium hover:bg-rose-700 transition-colors"
-          >
-            🆘 经期不适？点这里
-          </button>
-        )}
-        {cycleData && pmsSession && pmsSession.date === todayStr && (
-          <button
-            onClick={() => setShowPMSChat(true)}
-            className="mt-2 w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#87A878]/10 border border-[#87A878]/30 text-[#4a6e3d] text-sm font-medium hover:bg-[#87A878]/20 transition-colors"
-          >
-            💬 找搭子继续聊
-          </button>
-        )}
-        {cycleData && !interventionState && (
-          <button
-            onClick={() => setShowEventDateModal(true)}
-            className="mt-2 text-sm text-gray-500 underline hover:text-gray-700 transition-colors"
-          >
-            规划重要行程 →
-          </button>
-        )}
+                <div className="relative p-5">
+                  <div
+                    className="absolute inset-x-0 top-0 h-1"
+                    style={{ background: `linear-gradient(90deg, ${phaseColor}, #87A878)` }}
+                  />
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: phaseColor }}>
+                        {currentPhase.enName}
+                      </p>
+                      <h2 className="text-3xl font-serif font-semibold text-gray-900 mt-1">{currentPhase.name}</h2>
+                      <p className="text-sm text-gray-500 mt-1">{currentPhase.description}</p>
+                    </div>
+                    <div className="relative w-24 h-24 flex-shrink-0">
+                      <div
+                        className="absolute inset-0 rounded-full"
+                        style={{
+                          background: `conic-gradient(${phaseColor} ${progress}%, #eef1e8 0)`,
+                        }}
+                      />
+                      <div className="absolute inset-2 rounded-full bg-[#fcfcf9] flex flex-col items-center justify-center shadow-inner">
+                        <span className="text-[10px] uppercase tracking-widest text-gray-400">Day</span>
+                        <span className="text-3xl font-serif leading-none" style={{ color: phaseColor }}>{normalizedDay}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 h-2 rounded-full bg-[#e8ede2] overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${progress}%` }}
+                      transition={{ duration: 0.7, ease: 'easeOut' }}
+                      className="h-full rounded-full"
+                      style={{ backgroundColor: phaseColor }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 mt-3">
+                    {phaseSteps.map((phase) => (
+                      <div
+                        key={phase}
+                        className={cn(
+                          'h-1.5 rounded-full transition-colors',
+                          phase === currentPhaseKey ? 'bg-[#5A5A40]' : 'bg-[#dfe6d8]'
+                        )}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="mt-5 p-4 rounded-2xl bg-[#f3f6ef] border border-[#87A878]/20">
+                    <p className="text-[11px] uppercase tracking-[0.18em] text-[#6d8f60] font-semibold mb-2">今日重点</p>
+                    <p className="text-sm leading-relaxed text-gray-800">{todayPrimary}</p>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 mt-4">
+                    <div className="rounded-2xl bg-white border border-black/5 p-3">
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wider">Next</p>
+                      <p className="text-xs font-medium text-gray-800 mt-1">{formatDate(nextPeriodDate)}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white border border-black/5 p-3">
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wider">Mood</p>
+                      <p className="text-xs font-medium text-gray-800 mt-1">{currentMood ? '今日已记录' : '待记录'}</p>
+                    </div>
+                    <div className="rounded-2xl bg-white border border-black/5 p-3">
+                      <p className="text-[10px] text-gray-400 uppercase tracking-wider">Stack</p>
+                      <p className="text-xs font-medium text-gray-800 mt-1">{checkedSupplementCount}/{computedSupplements.length || 0}</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 p-3 bg-[#f7f8f3] border-t border-black/5">
+                  {periodHistory.some(r => r.date === todayStr) ? (
+                    <div className="col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#87A878]/12 border border-[#87A878]/25 text-[#4a6e3d] text-sm font-medium">
+                      <Check className="w-4 h-4" />
+                      今日经期已记录
+                    </div>
+                  ) : (
+                    <button
+                      onClick={handleRecordPeriod}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-[#87A878] text-white text-sm font-medium hover:bg-[#6d8f60] transition-colors"
+                    >
+                      <Calendar className="w-4 h-4" />
+                      记录经期
+                    </button>
+                  )}
+
+                  {currentPhaseKey === 'Menstrual' && !sosDismissedToday ? (
+                    <button
+                      onClick={() => setShowSOSInit(true)}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-rose-50 border border-rose-100 text-rose-700 text-sm font-medium hover:bg-rose-100 transition-colors"
+                    >
+                      <AlertCircle className="w-4 h-4" />
+                      SOS
+                    </button>
+                  ) : pmsSession && pmsSession.date === todayStr ? (
+                    <button
+                      onClick={() => setShowPMSChat(true)}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-white border border-[#87A878]/25 text-[#4a6e3d] text-sm font-medium hover:bg-[#87A878]/10 transition-colors"
+                    >
+                      <Smile className="w-4 h-4" />
+                      继续聊
+                    </button>
+                  ) : !interventionState ? (
+                    <button
+                      onClick={() => setShowEventDateModal(true)}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-white border border-black/5 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors"
+                    >
+                      <Briefcase className="w-4 h-4" />
+                      规划行程
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleExitIntervention}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-purple-50 border border-purple-100 text-purple-700 text-sm font-medium hover:bg-purple-100 transition-colors"
+                    >
+                      退出干预
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })()}
 
         {shouldShowSurveyInvite && latestCompletedSurveyCycle && (
           <div className="mt-3 p-4 bg-white border border-[#87A878]/20 rounded-2xl shadow-sm">
@@ -1304,95 +1390,24 @@ export default function App() {
           </div>
         )}
 
-        {cycleSyncError && (
-          <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
-            <p>{cycleSyncError}</p>
-            <button
-              onClick={handleRetryCloudSync}
-              className="mt-2 text-xs underline text-amber-800 hover:text-amber-900"
-            >
-              稍后重试云端同步
-            </button>
-          </div>
-        )}
-
-        <div className="mt-3 p-3 bg-white border border-black/5 rounded-xl">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-600">
-              {supabaseUserId ? '账号已登录，设置与问卷将同步到云端' : '未登录：当前可继续本地使用，登录后可绑定云端'}
-            </p>
-            {supabaseUserId && (
+        {interventionState?.active && (
+          <div className="mt-3 rounded-2xl border border-purple-100 bg-purple-50 px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-xs text-purple-800 leading-relaxed">干预模式中：停药后经期通常在 2-3 天内到来，注意休息。</p>
               <button
-                onClick={handleAuthSignOut}
-                disabled={authLoading}
-                className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-60"
+                onClick={handleExitIntervention}
+                className="text-xs font-medium text-purple-700 hover:text-purple-900 whitespace-nowrap"
               >
                 退出
               </button>
-            )}
-          </div>
-
-          {!supabaseUserId && (
-            <div className="mt-3 space-y-2">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('login')}
-                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
-                >
-                  登录
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('signup')}
-                  className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
-                >
-                  注册
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="email"
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="邮箱"
-                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                />
-                <input
-                  type="password"
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="密码（至少 6 位）"
-                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                />
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  onClick={handleAuthSubmit}
-                  disabled={authLoading}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
-                >
-                  {authMode === 'signup' ? '注册' : '登录'}
-                </button>
-                <button
-                  onClick={handleResendSignupMail}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
-                >
-                  重发确认邮件
-                </button>
-              </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {authMessage && (
-            <p className="mt-2 text-xs text-gray-600">{authMessage}</p>
-          )}
         </div>
       </header>
 
-      <main className="px-6 space-y-8 mt-6 max-w-md mx-auto">
+      <main className="px-5 space-y-6 mt-2 max-w-md mx-auto">
         {cycleData && (
           <>
             {/* Module A: Cycle Dieting */}
@@ -1466,21 +1481,6 @@ export default function App() {
                       phase={currentPhaseKey}
                     />
                   )}
-
-                  {/* Dev tool to simulate PMS warning */}
-                  <button
-                    onClick={() => {
-                      const fakeLogs: MoodLog[] = [
-                        { id: '1', date: '2023-01-20', mood: 'low', phase: 'Luteal', cycleId: 'cycle_1' },
-                        { id: '2', date: '2023-02-18', mood: 'bad', phase: 'Luteal', cycleId: 'cycle_2' },
-                        { id: '3', date: '2023-03-19', mood: 'low', phase: 'Luteal', cycleId: 'cycle_3' },
-                      ];
-                      checkPMSWarning(fakeLogs);
-                    }}
-                    className="mt-4 text-xs text-gray-400 underline"
-                  >
-                    模拟连续三周期黄体期低落 (测试报告)
-                  </button>
                 </>
               )}
             </ModuleCard>
@@ -1571,6 +1571,22 @@ export default function App() {
             onClose={() => cycleData && setShowSettings(false)} 
             onSave={saveCycleData}
             initialData={cycleData}
+            supabaseUserId={supabaseUserId}
+            supabaseConfigError={supabaseConfigError}
+            hasCloudSyncIssue={hasCloudSyncIssue}
+            cycleSyncError={cycleSyncError}
+            authMode={authMode}
+            authEmail={authEmail}
+            authPassword={authPassword}
+            authLoading={authLoading}
+            authMessage={authMessage}
+            onAuthModeChange={setAuthMode}
+            onAuthEmailChange={setAuthEmail}
+            onAuthPasswordChange={setAuthPassword}
+            onAuthSubmit={handleAuthSubmit}
+            onAuthSignOut={handleAuthSignOut}
+            onResendSignupMail={handleResendSignupMail}
+            onRetryCloudSync={handleRetryCloudSync}
           />
         )}
       </AnimatePresence>
@@ -1713,16 +1729,16 @@ function ModuleCard({ title, subtitle, icon, children, index = 0 }: { title: str
       transition={{ duration: 0.5, delay: index * 0.08, ease: [0.25, 0.46, 0.45, 0.94] }}
       className="relative"
     >
-      <div className="flex items-center mb-3">
-        <div className="w-8 h-8 rounded-full bg-[#87A878] text-white flex items-center justify-center mr-3">
+      <div className="flex items-center mb-4">
+        <div className="w-9 h-9 rounded-2xl bg-[#87A878] text-white flex items-center justify-center mr-3 shadow-sm">
           {icon}
         </div>
         <div>
-          <h3 className="font-serif text-lg font-medium leading-none">{title}</h3>
-          <p className="text-xs text-gray-400 uppercase tracking-wider mt-1">{subtitle}</p>
+          <p className="text-[10px] text-[#6d8f60] uppercase tracking-[0.2em] font-semibold mb-1">{subtitle}</p>
+          <h3 className="font-serif text-xl font-medium leading-none">{title}</h3>
         </div>
       </div>
-      <div className="pl-11">
+      <div>
         {children}
       </div>
     </motion.section>
@@ -1791,13 +1807,21 @@ function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWei
 function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelect: (m: MoodLog['mood']) => void }) {
   const [bouncingMood, setBouncingMood] = useState<string | null>(null);
 
-  const moods: { value: MoodLog['mood'], emoji: string, label: string }[] = [
-    { value: 'great', emoji: '✨', label: '极佳' },
-    { value: 'good', emoji: '😊', label: '良好' },
-    { value: 'neutral', emoji: '😐', label: '平稳' },
-    { value: 'low', emoji: '☁️', label: '低落' },
-    { value: 'bad', emoji: '🌧️', label: '糟糕' },
+  const moods: {
+    value: MoodLog['mood'];
+    emoji: string;
+    label: string;
+    tone: string;
+    bg: string;
+    copy: string;
+  }[] = [
+    { value: 'great', emoji: '✨', label: '极佳', tone: 'text-amber-700', bg: 'bg-amber-50 border-amber-100', copy: '能量很亮，可以把重要表达放到今天。' },
+    { value: 'good', emoji: '😊', label: '良好', tone: 'text-[#4a6e3d]', bg: 'bg-[#87A878]/10 border-[#87A878]/20', copy: '状态稳定，适合稳稳推进一件事。' },
+    { value: 'neutral', emoji: '😐', label: '平稳', tone: 'text-slate-600', bg: 'bg-slate-50 border-slate-100', copy: '平稳也是可贵的节奏，先保持基本盘。' },
+    { value: 'low', emoji: '☁️', label: '低落', tone: 'text-indigo-700', bg: 'bg-indigo-50 border-indigo-100', copy: '今天可以把标准调低一点，先照顾身体。' },
+    { value: 'bad', emoji: '🌧️', label: '糟糕', tone: 'text-rose-700', bg: 'bg-rose-50 border-rose-100', copy: '先不要跟自己较劲，减少消耗就是进展。' },
   ];
+  const activeMood = moods.find(m => m.value === currentMood);
 
   const handleSelect = (value: MoodLog['mood']) => {
     setBouncingMood(value);
@@ -1806,24 +1830,51 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
   };
 
   return (
-    <div className="grid grid-cols-5 gap-2">
-      {moods.map(m => (
-        <motion.button
-          key={m.value}
-          onClick={() => handleSelect(m.value)}
-          animate={bouncingMood === m.value ? { scale: [1, 1.3, 1] } : { scale: 1 }}
-          transition={bouncingMood === m.value ? { duration: 0.3, times: [0, 0.5, 1] } : {}}
-          className={cn(
-            "flex flex-col items-center justify-center p-3 rounded-xl border transition-all",
-            currentMood === m.value
-              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md scale-105"
-              : "bg-white border-black/5 text-gray-600 hover:bg-gray-50"
-          )}
-        >
-          <span className="text-xl mb-1">{m.emoji}</span>
-          <span className={cn("text-[10px]", currentMood === m.value ? "text-white/90" : "text-gray-400")}>{m.label}</span>
-        </motion.button>
-      ))}
+    <div className="rounded-2xl bg-[#f7f8f3] border border-[#87A878]/15 p-2">
+      <div className={cn(
+        'min-h-[112px] rounded-2xl border p-4 transition-colors',
+        activeMood ? activeMood.bg : 'bg-white border-black/5'
+      )}>
+        <div className="flex items-center gap-4">
+          <motion.div
+            animate={activeMood ? { rotate: [0, -4, 4, 0], scale: [1, 1.04, 1] } : { rotate: 0, scale: 1 }}
+            transition={{ duration: 0.5 }}
+            className="w-16 h-16 rounded-full bg-white shadow-sm flex items-center justify-center text-3xl flex-shrink-0"
+          >
+            {activeMood?.emoji || '○'}
+          </motion.div>
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-gray-400 font-semibold">Mood check</p>
+            <p className={cn('text-2xl font-serif mt-1', activeMood ? activeMood.tone : 'text-gray-800')}>
+              {activeMood ? activeMood.label : '还没记录'}
+            </p>
+            <p className="text-xs text-gray-500 leading-relaxed mt-1">
+              {activeMood ? activeMood.copy : '此刻感受还没落点，先给自己一点空间。'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-5 gap-1 mt-2">
+        {moods.map(m => (
+          <motion.button
+            key={m.value}
+            type="button"
+            onClick={() => handleSelect(m.value)}
+            animate={bouncingMood === m.value ? { y: [0, -5, 0] } : { y: 0 }}
+            transition={bouncingMood === m.value ? { duration: 0.3, times: [0, 0.5, 1] } : {}}
+            className={cn(
+              'h-16 rounded-xl border text-center transition-all flex flex-col items-center justify-center',
+              currentMood === m.value
+                ? 'bg-[#5A5A40] border-[#5A5A40] text-white shadow-sm'
+                : 'bg-white border-black/5 text-gray-500 hover:border-[#87A878]/30 hover:bg-[#87A878]/5'
+            )}
+          >
+            <span className="text-xl leading-none">{m.emoji}</span>
+            <span className={cn('text-[10px] mt-1', currentMood === m.value ? 'text-white/90' : 'text-gray-400')}>{m.label}</span>
+          </motion.button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1834,6 +1885,8 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
   todayStr: string,
   onToggle: (supplement: string, checked: boolean) => void
 }) {
+  const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
+  const [selectedTiming, setSelectedTiming] = useState(timingOrder[0]);
   const supplementEmoji: Record<string, string> = {
     '维生素D3': '☀️', '肌酸 (3-5g/天)': '⚡', 'Omega-3': '🐟',
     '铁剂 (甘氨酸铁/羰基铁)': '🩸', '镁片': '🌙', '钙': '🦴',
@@ -1842,93 +1895,182 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
     '胶原蛋白': '✨', '褪黑素': '😴', '月见草油': '🌸',
   };
 
-  // Group supplements by timing
-  const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
   const groupedByTiming = supplements.reduce((acc, sup) => {
     if (!acc[sup.timing]) acc[sup.timing] = [];
     acc[sup.timing].push(sup);
     return acc;
   }, {} as Record<string, typeof supplements>);
+  const activeTimings = timingOrder.filter(timing => groupedByTiming[timing]?.length);
+  const activeTiming = activeTimings.includes(selectedTiming) ? selectedTiming : activeTimings[0];
+  const activeSupplements = groupedByTiming[activeTiming] || [];
+  const completedCount = supplements.filter((sup) =>
+    supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked
+  ).length;
+  const progress = supplements.length ? Math.round((completedCount / supplements.length) * 100) : 0;
 
   return (
-    <div className="space-y-4">
-      {timingOrder.map(timing => {
-        const sups = groupedByTiming[timing];
-        if (!sups || sups.length === 0) return null;
-
-        return (
-          <div key={timing}>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">{timing}</span>
-              <div className="flex-1 h-px bg-gray-200"></div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {sups.map((sup) => {
-                const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
-                const emoji = supplementEmoji[sup.name] || '💊';
-                return (
-                  <motion.button
-                    key={sup.key}
-                    onClick={() => onToggle(sup.name, !isChecked)}
-                    whileTap={{ scale: 0.95 }}
-                    className={cn(
-                      "flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all",
-                      isChecked
-                        ? "bg-[#87A878]/15 border-[#87A878]/40 text-[#4a6e3d]"
-                        : "bg-white border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
-                    )}
-                  >
-                    <span className="relative w-6 h-8 flex-shrink-0">
-                      {/* Bottle body */}
-                      <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-6 rounded-b-md bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500/40 flex items-center justify-center">
-                        <span className="text-[10px]">{emoji}</span>
-                      </span>
-                      {/* Bottle cap with animation */}
-                      <motion.span
-                        animate={isChecked ? { y: 0, rotate: 0 } : { y: -3, rotate: -20 }}
-                        transition={{ type: 'spring', stiffness: 300, damping: 15 }}
-                        className="absolute top-0 left-1/2 -translate-x-1/2 w-3.5 h-2 rounded-t-sm bg-gray-100 border border-gray-300"
-                        style={{ originX: 0, originY: 1 }}
-                      />
-                    </span>
-                    <span>{sup.name}</span>
-                    {isChecked && <Check className="w-3.5 h-3.5 text-[#87A878]" />}
-                  </motion.button>
-                );
-              })}
+    <div className="rounded-2xl bg-[#f7f8f3] border border-[#87A878]/15 p-2">
+      <div className="bg-white rounded-2xl border border-black/5 shadow-sm p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">Today stack</p>
+            <p className="text-2xl font-serif text-gray-900 mt-1">{completedCount}/{supplements.length}</p>
+          </div>
+          <div className="relative w-16 h-16 flex-shrink-0">
+            <div
+              className="absolute inset-0 rounded-full"
+              style={{ background: `conic-gradient(#87A878 ${progress}%, #edf1e8 0)` }}
+            />
+            <div className="absolute inset-2 rounded-full bg-white flex items-center justify-center text-xs font-semibold text-[#4a6e3d]">
+              {progress}%
             </div>
           </div>
-        );
-      })}
+        </div>
+        <div className="mt-3 h-2 rounded-full bg-[#edf1e8] overflow-hidden">
+          <motion.div
+            initial={{ width: 0 }}
+            animate={{ width: `${progress}%` }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            className="h-full rounded-full bg-[#87A878]"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-4 gap-1 mt-2">
+        {activeTimings.map(timing => (
+          <button
+            key={timing}
+            type="button"
+            onClick={() => setSelectedTiming(timing)}
+            className={cn(
+              'min-h-10 rounded-xl px-2 text-xs font-medium transition-all',
+              activeTiming === timing
+                ? 'bg-white text-[#4a6e3d] shadow-sm'
+                : 'text-gray-500 hover:bg-white/60'
+            )}
+          >
+            {timing}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-2 space-y-2">
+        {activeSupplements.map((sup) => {
+          const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
+          const emoji = supplementEmoji[sup.name] || '💊';
+          return (
+            <motion.button
+              key={sup.key}
+              type="button"
+              onClick={() => onToggle(sup.name, !isChecked)}
+              whileTap={{ scale: 0.98 }}
+              className={cn(
+                'w-full min-h-[68px] rounded-2xl border px-3 py-3 text-left transition-all flex items-center gap-3',
+                isChecked
+                  ? 'bg-[#87A878]/12 border-[#87A878]/30'
+                  : 'bg-white border-black/5 hover:border-[#87A878]/25'
+              )}
+            >
+              <span className="relative w-8 h-10 flex-shrink-0">
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-7 h-8 rounded-b-lg bg-gradient-to-b from-amber-200 to-amber-400 border border-amber-500/30 flex items-center justify-center shadow-sm">
+                  <span className="text-sm">{emoji}</span>
+                </span>
+                <motion.span
+                  animate={isChecked ? { y: 0, rotate: 0 } : { y: -4, rotate: -18 }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 16 }}
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-2.5 rounded-t-sm bg-gray-100 border border-gray-300"
+                  style={{ originX: 0, originY: 1 }}
+                />
+              </span>
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-medium text-gray-800">{sup.name}</span>
+                <span className="block text-xs text-gray-400 mt-0.5">{sup.timing}</span>
+              </span>
+              <span className={cn(
+                'w-7 h-7 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors',
+                isChecked ? 'bg-[#87A878] border-[#87A878] text-white' : 'bg-gray-50 border-gray-200 text-transparent'
+              )}>
+                <Check className="w-4 h-4" />
+              </span>
+            </motion.button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 function MoodInsight({ mood, phase }: { mood: MoodLog['mood'], phase: PhaseKey }) {
   const insight = PHASES[phase].moodInsights[mood];
+  const [activePanel, setActivePanel] = useState<'reason' | 'suitable' | 'avoid'>('reason');
+  const panels = [
+    {
+      key: 'reason' as const,
+      label: '原因',
+      title: '为什么会这样',
+      body: insight.reason,
+      extra: insight.metaphor,
+      className: 'bg-[#f7f8f3] border-[#87A878]/15 text-gray-700',
+    },
+    {
+      key: 'suitable' as const,
+      label: '适合',
+      title: '适合做',
+      body: insight.suitable,
+      extra: '',
+      className: 'bg-emerald-50 border-emerald-100 text-emerald-800',
+    },
+    {
+      key: 'avoid' as const,
+      label: '避开',
+      title: '暂时避开',
+      body: insight.avoid,
+      extra: '',
+      className: 'bg-rose-50 border-rose-100 text-rose-800',
+    },
+  ];
+  const selectedPanel = panels.find(panel => panel.key === activePanel) ?? panels[0];
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mt-4 bg-white rounded-2xl border border-black/5 shadow-sm p-5 space-y-4"
+      className="mt-3 rounded-2xl bg-white border border-black/5 shadow-sm p-2"
     >
-      <div>
-        <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">为什么会这样</p>
-        <p className="text-sm text-gray-700 leading-relaxed mb-2">{insight.reason}</p>
-        <p className="text-sm text-gray-600 italic leading-relaxed">{insight.metaphor}</p>
+      <div className="grid grid-cols-3 gap-1 mb-2">
+        {panels.map(panel => (
+          <button
+            key={panel.key}
+            type="button"
+            onClick={() => setActivePanel(panel.key)}
+            className={cn(
+              'h-9 rounded-xl text-xs font-medium transition-all',
+              activePanel === panel.key
+                ? 'bg-[#5A5A40] text-white shadow-sm'
+                : 'bg-[#f7f8f3] text-gray-500 hover:bg-[#87A878]/10'
+            )}
+          >
+            {panel.label}
+          </button>
+        ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
-          <p className="text-xs font-medium text-emerald-700 uppercase tracking-wider mb-1.5">适合做</p>
-          <p className="text-xs text-emerald-800 leading-relaxed">{insight.suitable}</p>
-        </div>
-        <div className="bg-rose-50 rounded-xl p-3 border border-rose-100">
-          <p className="text-xs font-medium text-rose-700 uppercase tracking-wider mb-1.5">不适合做</p>
-          <p className="text-xs text-rose-800 leading-relaxed">{insight.avoid}</p>
-        </div>
-      </div>
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={selectedPanel.key}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18 }}
+          className={cn('rounded-2xl border p-4 min-h-[132px]', selectedPanel.className)}
+        >
+          <p className="text-[10px] uppercase tracking-[0.18em] font-semibold opacity-70 mb-2">{selectedPanel.title}</p>
+          <p className="text-sm leading-relaxed">{selectedPanel.body}</p>
+          {selectedPanel.extra && (
+            <p className="text-xs leading-relaxed mt-3 opacity-75 italic">{selectedPanel.extra}</p>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </motion.div>
   );
 }
@@ -2042,6 +2184,7 @@ function WorkoutDisplay({ phase }: { phase: PhaseKey }) {
 }
 
 function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
+  const [selectedMeal, setSelectedMeal] = useState<'breakfast' | 'lunch' | 'dinner'>('breakfast');
   const mealPlans: Record<PhaseKey, {
     breakfast: { items: string[], reason: string },
     lunch: { items: string[], reason: string },
@@ -2071,29 +2214,104 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
 
   const plan = mealPlans[phase];
   const meals = [
-    { label: '🌅 早餐', data: plan.breakfast },
-    { label: '☀️ 午餐', data: plan.lunch },
-    { label: '🌙 晚餐', data: plan.dinner },
+    { key: 'breakfast' as const, label: '早餐', mark: '🌅', data: plan.breakfast },
+    { key: 'lunch' as const, label: '午餐', mark: '☀️', data: plan.lunch },
+    { key: 'dinner' as const, label: '晚餐', mark: '🌙', data: plan.dinner },
   ];
+  const activeMeal = meals.find((meal) => meal.key === selectedMeal) ?? meals[0];
 
   return (
-    <div className="space-y-3">
-      {meals.map(meal => (
-        <div key={meal.label} className="bg-white rounded-xl border border-black/5 shadow-sm p-4">
-          <p className="text-sm font-medium text-gray-800 mb-2">{meal.label}</p>
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {meal.data.items.map(item => (
-              <span key={item} className="text-sm bg-gray-50 rounded-lg px-2.5 py-1 text-gray-700">{item}</span>
+    <div className="rounded-2xl bg-[#f7f8f3] border border-[#87A878]/15 p-2">
+      <div className="grid grid-cols-3 gap-1 mb-2">
+        {meals.map(meal => {
+          const active = meal.key === selectedMeal;
+          return (
+            <button
+              key={meal.key}
+              type="button"
+              onClick={() => setSelectedMeal(meal.key)}
+              className={cn(
+                'h-10 rounded-xl text-sm font-medium transition-all flex items-center justify-center gap-1.5',
+                active
+                  ? 'bg-white text-[#4a6e3d] shadow-sm'
+                  : 'text-gray-500 hover:bg-white/60'
+              )}
+            >
+              <span>{meal.mark}</span>
+              <span>{meal.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeMeal.key}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.18 }}
+          className="bg-white rounded-2xl border border-black/5 shadow-sm p-4"
+        >
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <p className="text-sm font-semibold text-gray-800">{activeMeal.mark} 今日{activeMeal.label}</p>
+            <span className="text-[10px] uppercase tracking-wider text-[#6d8f60] bg-[#87A878]/10 rounded-full px-2 py-1">
+              Phase fit
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {activeMeal.data.items.map(item => (
+              <span key={item} className="text-sm bg-[#f3f6ef] rounded-xl px-3 py-1.5 text-gray-700">{item}</span>
             ))}
           </div>
-          <p className="text-xs text-gray-500 leading-relaxed italic">💡 {meal.data.reason}</p>
-        </div>
-      ))}
+          <p className="text-xs text-gray-500 leading-relaxed">{activeMeal.data.reason}</p>
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
 
-function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, onSave: (d: CycleData) => void | Promise<void>, initialData: CycleData | null }) {
+function SettingsModal({
+  onClose,
+  onSave,
+  initialData,
+  supabaseUserId,
+  supabaseConfigError,
+  hasCloudSyncIssue,
+  cycleSyncError,
+  authMode,
+  authEmail,
+  authPassword,
+  authLoading,
+  authMessage,
+  onAuthModeChange,
+  onAuthEmailChange,
+  onAuthPasswordChange,
+  onAuthSubmit,
+  onAuthSignOut,
+  onResendSignupMail,
+  onRetryCloudSync,
+}: {
+  onClose: () => void,
+  onSave: (d: CycleData) => void | Promise<void>,
+  initialData: CycleData | null,
+  supabaseUserId: string | null,
+  supabaseConfigError: string | null,
+  hasCloudSyncIssue: boolean,
+  cycleSyncError: string | null,
+  authMode: 'login' | 'signup',
+  authEmail: string,
+  authPassword: string,
+  authLoading: boolean,
+  authMessage: string | null,
+  onAuthModeChange: (mode: 'login' | 'signup') => void,
+  onAuthEmailChange: (value: string) => void,
+  onAuthPasswordChange: (value: string) => void,
+  onAuthSubmit: () => void,
+  onAuthSignOut: () => void,
+  onResendSignupMail: () => void,
+  onRetryCloudSync: () => void,
+}) {
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
     initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
   );
@@ -2232,6 +2450,120 @@ function SettingsModal({ onClose, onSave, initialData }: { onClose: () => void, 
                 )}
               />
             ))}
+          </div>
+        </div>
+
+        <div className="mb-5 rounded-2xl border border-black/5 bg-white/90 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-black/5 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className={cn(
+                'w-9 h-9 rounded-2xl flex items-center justify-center flex-shrink-0',
+                hasCloudSyncIssue
+                  ? 'bg-amber-50 text-amber-600'
+                  : supabaseUserId
+                    ? 'bg-[#87A878]/12 text-[#6d8f60]'
+                    : 'bg-gray-100 text-gray-500'
+              )}>
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900">账号与同步</p>
+                <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  {supabaseUserId
+                    ? '已连接云端，设置和问卷会随账号一起保存。'
+                    : supabaseConfigError
+                      ? '当前以本地模式运行，未启用云端账号。'
+                      : '登录后可以同步设置和问卷，不影响现在继续使用。'}
+                </p>
+              </div>
+            </div>
+            {supabaseUserId && (
+              <button
+                onClick={onAuthSignOut}
+                disabled={authLoading}
+                className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-60 whitespace-nowrap"
+              >
+                退出
+              </button>
+            )}
+          </div>
+
+          <div className="px-4 py-4 space-y-3">
+            {hasCloudSyncIssue && cycleSyncError && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs text-amber-800">
+                <p>{cycleSyncError}</p>
+                <button
+                  onClick={onRetryCloudSync}
+                  className="mt-2 underline text-amber-800 hover:text-amber-900"
+                >
+                  稍后重试云端同步
+                </button>
+              </div>
+            )}
+
+            {!supabaseUserId && !supabaseConfigError && (
+              <>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onAuthModeChange('login')}
+                    className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                  >
+                    登录
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAuthModeChange('signup')}
+                    className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
+                  >
+                    注册
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="email"
+                    value={authEmail}
+                    onChange={(e) => onAuthEmailChange(e.target.value)}
+                    placeholder="邮箱"
+                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                  />
+                  <input
+                    type="password"
+                    value={authPassword}
+                    onChange={(e) => onAuthPasswordChange(e.target.value)}
+                    placeholder="密码（至少 6 位）"
+                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    onClick={onAuthSubmit}
+                    disabled={authLoading}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
+                  >
+                    {authMode === 'signup' ? '注册' : '登录'}
+                  </button>
+                  <button
+                    onClick={onResendSignupMail}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
+                  >
+                    重发确认邮件
+                  </button>
+                </div>
+              </>
+            )}
+
+            {!supabaseUserId && supabaseConfigError && (
+              <div className="rounded-xl border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
+                当前没有配置 Supabase，所以登录入口不会显示。这个 demo 仍然可以本地使用，周期设置会继续保存在本机。
+              </div>
+            )}
+
+            {authMessage && (
+              <p className="text-xs text-gray-600">{authMessage}</p>
+            )}
           </div>
         </div>
 
