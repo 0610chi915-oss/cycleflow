@@ -1,1 +1,1 @@
-- [CycleFlow Project Status](project_status.md) — 已完成功能列表，明天计划前端修改+部署上线
+- [CycleFlow Project Status](project_status.md) — 最新前端体验升级、本地 commit、下一步主视觉/交互优化，以及好友 PMS/经期关怀分享功能备忘
