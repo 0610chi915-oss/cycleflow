@@ -33,9 +33,13 @@ interface PMSChatRequest {
 app.post('/api/pms-chat', async (req, res) => {
   const { bestieType, messages, turnCount } = req.body as PMSChatRequest;
 
-  const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY;
-  if (!DEEPSEEK_API_KEY) {
+  const deepseekApiKey = process.env.DEEPSEEK_API_KEY?.trim();
+  if (!deepseekApiKey) {
     return res.status(500).json({ ok: false, error: 'DEEPSEEK_API_KEY not configured' });
+  }
+
+  if (!Array.isArray(messages)) {
+    return res.status(400).json({ ok: false, error: 'messages must be an array' });
   }
 
   let systemPrompt = BESTIE_PROMPTS[bestieType] || BESTIE_PROMPTS.trehole;
@@ -45,12 +49,16 @@ app.post('/api/pms-chat', async (req, res) => {
     systemPrompt += '\n\n【注意】对话即将结束，请自然地给这次聊天画个温暖的句号，让用户感到被陪伴过。';
   }
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30_000);
+
   try {
     const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
+        'Authorization': `Bearer ${deepseekApiKey}`,
       },
       body: JSON.stringify({
         model: 'deepseek-chat',
@@ -68,7 +76,8 @@ app.post('/api/pms-chat', async (req, res) => {
 
     if (!response.ok) {
       const errText = await response.text();
-      return res.status(502).json({ ok: false, error: `DeepSeek API error: ${errText}` });
+      console.error('[pms-chat] DeepSeek API error', response.status, errText);
+      return res.status(502).json({ ok: false, error: 'DeepSeek API request failed' });
     }
 
     const data = await response.json() as {
@@ -76,9 +85,17 @@ app.post('/api/pms-chat', async (req, res) => {
     };
 
     const content = data.choices?.[0]?.message?.content || '';
+    if (!content) {
+      return res.status(502).json({ ok: false, error: 'DeepSeek returned an empty response' });
+    }
     return res.json({ ok: true, content });
   } catch (e: unknown) {
-    return res.status(500).json({ ok: false, error: (e as Error).message });
+    const error = e as Error;
+    const message = error.name === 'AbortError' ? 'DeepSeek request timed out' : 'PMS chat backend error';
+    console.error('[pms-chat] request failed', error);
+    return res.status(500).json({ ok: false, error: message });
+  } finally {
+    clearTimeout(timeoutId);
   }
 });
 

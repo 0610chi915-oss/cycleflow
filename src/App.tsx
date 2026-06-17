@@ -1236,6 +1236,9 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
                 className="overflow-hidden rounded-[2rem] bg-white/78 border border-white shadow-[0_24px_70px_rgba(74,91,63,0.16)]"
+                style={{
+                  backgroundImage: `linear-gradient(135deg, ${phaseColor}16, transparent 46%), repeating-linear-gradient(120deg, transparent 0 18px, ${phaseColor}08 18px 19px)`,
+                }}
               >
                 <div className="relative p-5">
                   <div
@@ -1249,6 +1252,10 @@ export default function App() {
                       </p>
                       <h2 className="text-3xl font-serif font-semibold text-gray-900 mt-1">{currentPhase.name}</h2>
                       <p className="text-sm text-gray-500 mt-1">{currentPhase.description}</p>
+                      <div className="inline-flex items-center gap-2 mt-3 rounded-full bg-white/80 border border-black/5 px-3 py-1.5 shadow-sm">
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: phaseColor }} />
+                        <span className="text-xs font-medium text-gray-700">{currentPhase.shortAdvice}</span>
+                      </div>
                     </div>
                     <div className="relative w-24 h-24 flex-shrink-0">
                       <div
@@ -1275,13 +1282,20 @@ export default function App() {
                   </div>
                   <div className="grid grid-cols-4 gap-1 mt-3">
                     {phaseSteps.map((phase) => (
-                      <div
-                        key={phase}
-                        className={cn(
-                          'h-1.5 rounded-full transition-colors',
-                          phase === currentPhaseKey ? 'bg-[#5A5A40]' : 'bg-[#dfe6d8]'
-                        )}
-                      />
+                      <div key={phase} className="min-w-0">
+                        <div
+                          className={cn(
+                            'h-1.5 rounded-full transition-colors',
+                            phase === currentPhaseKey ? 'bg-[#5A5A40]' : 'bg-[#dfe6d8]'
+                          )}
+                        />
+                        <p className={cn(
+                          'mt-1 text-[9px] uppercase truncate',
+                          phase === currentPhaseKey ? 'text-[#5A5A40] font-semibold' : 'text-gray-300'
+                        )}>
+                          {PHASES[phase].enName.slice(0, 3)}
+                        </p>
+                      </div>
                     ))}
                   </div>
 
@@ -2076,70 +2090,82 @@ function MoodInsight({ mood, phase }: { mood: MoodLog['mood'], phase: PhaseKey }
 }
 
 function TaskPilotDisplay({ phase }: { phase: PhaseKey }) {
-  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const taskCards: Record<PhaseKey, { name: string, emoji: string, reason: string }[]> = {
+  const taskCards: Record<PhaseKey, { name: string, emoji: string, reason: string, cadence: string }[]> = {
     Menstrual: [
-      { name: '轻量复盘', emoji: '📋', reason: '能量低谷期适合回顾而非创造，低压反思效率反而更高' },
-      { name: '整理文件', emoji: '🗂️', reason: '机械性整理不需要高认知投入，月经期最友好的产出方式' },
-      { name: '早点休息', emoji: '🌙', reason: '前列腺素让身体在修复，充足睡眠是对下个周期最好的投资' },
+      { name: '轻量复盘', emoji: '📋', cadence: '低压回顾', reason: '能量低谷期适合回顾而非创造，低压反思效率反而更高' },
+      { name: '整理文件', emoji: '🗂️', cadence: '机械整理', reason: '机械性整理不需要高认知投入，月经期最友好的产出方式' },
+      { name: '早点休息', emoji: '🌙', cadence: '提前收工', reason: '前列腺素让身体在修复，充足睡眠是对下个周期最好的投资' },
     ],
     Follicular: [
-      { name: '开启新项目', emoji: '🚀', reason: '雌激素攀升带来冒险意愿和行动力，启动成本此时最低' },
-      { name: '深度学习', emoji: '📚', reason: '卵泡期认知力最强，海马体活跃度峰值，适合吸收新知识' },
-      { name: '创意工作', emoji: '💡', reason: '多巴胺上升激发发散思维，是头脑风暴的黄金窗口' },
+      { name: '开启新项目', emoji: '🚀', cadence: '启动窗口', reason: '雌激素攀升带来冒险意愿和行动力，启动成本此时最低' },
+      { name: '深度学习', emoji: '📚', cadence: '吸收窗口', reason: '卵泡期认知力最强，海马体活跃度峰值，适合吸收新知识' },
+      { name: '创意工作', emoji: '💡', cadence: '发散窗口', reason: '多巴胺上升激发发散思维，是头脑风暴的黄金窗口' },
     ],
     Ovulatory: [
-      { name: '重要会议', emoji: '🤝', reason: '雌激素峰值让语言表达和共情力达到顶峰，说服力最强' },
-      { name: '高风险谈判', emoji: '⚡', reason: '睾酮同步上升带来自信和竞争意识，最不容易怯场' },
-      { name: '社交表现', emoji: '🌟', reason: '面部对称性和声音吸引力在排卵期最高，魅力值拉满' },
+      { name: '重要会议', emoji: '🤝', cadence: '表达窗口', reason: '雌激素峰值让语言表达和共情力达到顶峰，说服力最强' },
+      { name: '高风险谈判', emoji: '⚡', cadence: '自信窗口', reason: '睾酮同步上升带来自信和竞争意识，最不容易怯场' },
+      { name: '社交表现', emoji: '🌟', cadence: '连接窗口', reason: '面部对称性和声音吸引力在排卵期最高，魅力值拉满' },
     ],
     Luteal: [
-      { name: '行政收尾', emoji: '✅', reason: '孕激素让大脑偏好完成而非开始，收尾工作事半功倍' },
-      { name: '文档整理', emoji: '📝', reason: '注意力从发散转为聚焦，细节处理和纠错能力更强' },
-      { name: '复盘总结', emoji: '🔍', reason: '黄体期批判性思维增强，最适合客观审视已完成的工作' },
+      { name: '行政收尾', emoji: '✅', cadence: '收口窗口', reason: '孕激素让大脑偏好完成而非开始，收尾工作事半功倍' },
+      { name: '文档整理', emoji: '📝', cadence: '细节窗口', reason: '注意力从发散转为聚焦，细节处理和纠错能力更强' },
+      { name: '复盘总结', emoji: '🔍', cadence: '校准窗口', reason: '黄体期批判性思维增强，最适合客观审视已完成的工作' },
     ],
   };
 
   const cards = taskCards[phase];
+  const selected = cards[selectedIdx] ?? cards[0];
 
   return (
-    <div className="grid grid-cols-3 gap-2">
-      {cards.map((card, idx) => (
-        <motion.button
-          key={card.name}
-          onClick={() => setSelectedIdx(selectedIdx === idx ? null : idx)}
-          whileTap={{ scale: 0.96 }}
-          className={cn(
-            "flex flex-col items-center text-center p-3 rounded-xl border transition-all",
-            selectedIdx === idx
-              ? "bg-[#5A5A40] border-[#87A878] text-white shadow-md"
-              : "bg-white border-black/5 text-gray-700 hover:bg-gray-50"
-          )}
+    <div className="rounded-2xl bg-[#f7f8f3] border border-[#87A878]/15 p-2">
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={selected.name}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.18 }}
+          className="min-h-[154px] rounded-2xl bg-white border border-black/5 shadow-sm p-4"
         >
-          <span className="text-2xl mb-1.5">{card.emoji}</span>
-          <span className="text-xs font-medium leading-tight">{card.name}</span>
-        </motion.button>
-      ))}
-      <AnimatePresence>
-        {selectedIdx !== null && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="col-span-3 overflow-hidden"
-          >
-            <p className="text-xs text-gray-600 leading-relaxed bg-gray-50 rounded-xl p-3 mt-1">
-              💡 {cards[selectedIdx].reason}
-            </p>
-          </motion.div>
-        )}
+          <div className="flex items-start gap-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#87A878]/12 flex items-center justify-center text-3xl flex-shrink-0">
+              {selected.emoji}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">{selected.cadence}</p>
+              <p className="text-2xl font-serif text-gray-900 mt-1">{selected.name}</p>
+              <p className="text-sm text-gray-600 leading-relaxed mt-2">{selected.reason}</p>
+            </div>
+          </div>
+        </motion.div>
       </AnimatePresence>
+
+      <div className="grid grid-cols-3 gap-1 mt-2">
+        {cards.map((card, idx) => (
+          <button
+            key={card.name}
+            type="button"
+            onClick={() => setSelectedIdx(idx)}
+            className={cn(
+              'min-h-[70px] rounded-xl border px-2 text-center transition-all',
+              selectedIdx === idx
+                ? 'bg-[#5A5A40] border-[#5A5A40] text-white shadow-sm'
+                : 'bg-white border-black/5 text-gray-600 hover:border-[#87A878]/30 hover:bg-[#87A878]/5'
+            )}
+          >
+            <span className="block text-xl leading-none mb-1">{card.emoji}</span>
+            <span className="block text-xs font-medium leading-tight">{card.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
 function WorkoutDisplay({ phase }: { phase: PhaseKey }) {
+  const [selectedIdx, setSelectedIdx] = useState(0);
   const workoutPlans: Record<PhaseKey, { name: string, emoji: string, duration: string, note: string }[]> = {
     Menstrual: [
       { name: '瑜伽', emoji: '🧘', duration: '20-30 分钟', note: '轻柔伸展放松腰腹' },
@@ -2164,21 +2190,64 @@ function WorkoutDisplay({ phase }: { phase: PhaseKey }) {
   };
 
   const items = workoutPlans[phase];
+  const selected = items[selectedIdx] ?? items[0];
 
   return (
-    <div className="grid gap-2">
-      {items.map(item => (
-        <div key={item.name + item.emoji} className="flex items-center gap-3 bg-white rounded-xl border border-black/5 shadow-sm p-3">
-          <span className="text-2xl w-10 h-10 flex items-center justify-center bg-gray-50 rounded-lg flex-shrink-0">{item.emoji}</span>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-gray-800">{item.name}</span>
-              <span className="text-xs bg-[#87A878]/10 text-[#4a6e3d] px-2 py-0.5 rounded-full">{item.duration}</span>
-            </div>
-            <p className="text-xs text-gray-500 mt-0.5">{item.note}</p>
+    <div className="rounded-2xl bg-[#f7f8f3] border border-[#87A878]/15 p-2">
+      <div className="rounded-2xl bg-white border border-black/5 shadow-sm p-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">Today move</p>
+            <p className="text-2xl font-serif text-gray-900 mt-1">{selected.name}</p>
+            <p className="text-sm text-gray-500 mt-1">{selected.duration}</p>
           </div>
+          <motion.div
+            key={selected.name}
+            initial={{ rotate: -6, scale: 0.94 }}
+            animate={{ rotate: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+            className="w-20 h-20 rounded-[1.5rem] bg-[#87A878]/12 flex items-center justify-center text-4xl flex-shrink-0"
+          >
+            {selected.emoji}
+          </motion.div>
         </div>
-      ))}
+        <p className="text-sm leading-relaxed text-gray-700 mt-4">{selected.note}</p>
+      </div>
+
+      <div className="grid gap-2 mt-2">
+        {items.map((item, idx) => (
+          <button
+            key={item.name + item.emoji}
+            type="button"
+            onClick={() => setSelectedIdx(idx)}
+            className={cn(
+              'w-full min-h-[62px] rounded-2xl border px-3 py-3 text-left transition-all flex items-center gap-3',
+              selectedIdx === idx
+                ? 'bg-[#5A5A40] border-[#5A5A40] text-white shadow-sm'
+                : 'bg-white border-black/5 text-gray-700 hover:border-[#87A878]/30 hover:bg-[#87A878]/5'
+            )}
+          >
+            <span className={cn(
+              'text-2xl w-10 h-10 flex items-center justify-center rounded-xl flex-shrink-0',
+              selectedIdx === idx ? 'bg-white/12' : 'bg-gray-50'
+            )}>
+              {item.emoji}
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-medium">{item.name}</span>
+                <span className={cn(
+                  'text-xs px-2 py-0.5 rounded-full',
+                  selectedIdx === idx ? 'bg-white/12 text-white/80' : 'bg-[#87A878]/10 text-[#4a6e3d]'
+                )}>
+                  {item.duration}
+                </span>
+              </div>
+              <p className={cn('text-xs mt-0.5', selectedIdx === idx ? 'text-white/70' : 'text-gray-500')}>{item.note}</p>
+            </div>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -3350,6 +3419,7 @@ function PMSChatModal({
 }) {
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [showResources, setShowResources] = useState(false);
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
@@ -3374,37 +3444,48 @@ function PMSChatModal({
     return selectedBesties[Math.floor(Math.random() * selectedBesties.length)];
   };
 
+  const requestBestieReply = async (
+    bestieType: BestieType,
+    messages: { role: 'user' | 'assistant'; content: string }[],
+    turnCount: number
+  ) => {
+    const res = await fetch('/api/pms-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bestieType,
+        messages,
+        turnCount,
+      }),
+    });
+    const data = await res.json() as { ok: boolean; content?: string; error?: string };
+    if (!res.ok || !data.ok || !data.content) {
+      throw new Error(data.error || 'PMS chat request failed');
+    }
+    return data.content;
+  };
+
   const sendOpeningMessage = async () => {
     const currentBestie = pickRandomBestie();
     setIsLoading(true);
+    setChatError(null);
 
     try {
-      const res = await fetch('/api/pms-chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bestieType: currentBestie,
-          messages: [],
-          turnCount: session.turnCount,
-        }),
-      });
-      const data = await res.json() as { ok: boolean; content?: string; error?: string };
-      if (data.ok && data.content) {
-        const bestieMsg: PMSChatMessage = {
-          id: Date.now().toString(),
-          role: 'bestie',
-          content: data.content,
-          bestieType: currentBestie,
-          timestamp: new Date().toISOString(),
-        };
-        const updated: PMSChatSession = {
-          ...session,
-          messages: [bestieMsg],
-        };
-        onSessionUpdate(updated);
-      }
+      const content = await requestBestieReply(currentBestie, [], session.turnCount);
+      const bestieMsg: PMSChatMessage = {
+        id: Date.now().toString(),
+        role: 'bestie',
+        content,
+        bestieType: currentBestie,
+        timestamp: new Date().toISOString(),
+      };
+      const updated: PMSChatSession = {
+        ...session,
+        messages: [bestieMsg],
+      };
+      onSessionUpdate(updated);
     } catch {
-      // silently fail on opening message
+      setChatError('Bestie 现在没连上。请确认后端服务已启动，或者 DeepSeek key 已经保存并重启后端。');
     } finally {
       setIsLoading(false);
     }
@@ -3432,39 +3513,29 @@ function PMSChatModal({
     onSessionUpdate(sessionWithUser);
     setInputText('');
     setIsLoading(true);
+    setChatError(null);
 
     try {
       const apiMessages = sessionWithUser.messages.map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
         content: m.content,
-      }));
+      })) as { role: 'user' | 'assistant'; content: string }[];
 
-      const res = await fetch('/api/pms-chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bestieType: currentBestie,
-          messages: apiMessages,
-          turnCount: newTurnCount,
-        }),
-      });
-      const data = await res.json() as { ok: boolean; content?: string; error?: string };
-      if (data.ok && data.content) {
-        const bestieMsg: PMSChatMessage = {
-          id: (Date.now() + 1).toString(),
-          role: 'bestie',
-          content: data.content,
-          bestieType: currentBestie,
-          timestamp: new Date().toISOString(),
-        };
-        const finalSession: PMSChatSession = {
-          ...sessionWithUser,
-          messages: [...sessionWithUser.messages, bestieMsg],
-        };
-        onSessionUpdate(finalSession);
-      }
+      const content = await requestBestieReply(currentBestie, apiMessages, newTurnCount);
+      const bestieMsg: PMSChatMessage = {
+        id: (Date.now() + 1).toString(),
+        role: 'bestie',
+        content,
+        bestieType: currentBestie,
+        timestamp: new Date().toISOString(),
+      };
+      const finalSession: PMSChatSession = {
+        ...sessionWithUser,
+        messages: [...sessionWithUser.messages, bestieMsg],
+      };
+      onSessionUpdate(finalSession);
     } catch {
-      // ignore network errors silently
+      setChatError('这条消息已经记下来了，但 Bestie 暂时没有回上。请确认后端服务或 DeepSeek key 后再试一次。');
     } finally {
       setIsLoading(false);
     }
@@ -3591,11 +3662,19 @@ function PMSChatModal({
 
       {/* Input area */}
       <div className="px-4 pb-8 pt-2 border-t border-black/5 bg-[#fcfcf9]">
+        {chatError && (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+            {chatError}
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}
             value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
+            onChange={(e) => {
+              setInputText(e.target.value);
+              if (chatError) setChatError(null);
+            }}
             onKeyDown={handleKeyDown}
             disabled={isMaxTurns || isLoading}
             placeholder={isMaxTurns ? '今天先休息一下 🌿' : '说点什么…'}
