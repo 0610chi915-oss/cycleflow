@@ -1,4 +1,5 @@
 import { createClient, type AuthChangeEvent, type Session, type SupabaseClient, type User } from '@supabase/supabase-js';
+import type { BestieInboxNotification, BestieNotificationType, BestieRelationshipRow, BestieResponseFeedItem } from '../types';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -103,6 +104,29 @@ export interface SurveyResponseInsert {
   survey_version: string;
 }
 
+export interface BestieNotificationRow {
+  id: string;
+  user_id: string;
+  type: BestieNotificationType;
+  triggered_at: string;
+}
+
+export interface BestieResponseRow {
+  id: string;
+  notification_id: string;
+  responder_id: string;
+  card_id: string | null;
+  emoji: string | null;
+  created_at: string;
+}
+
+export interface BestieResponseInsert {
+  notification_id: string;
+  responder_id: string;
+  card_id?: string | null;
+  emoji?: string | null;
+}
+
 export async function fetchUserCycleState(userId: string) {
   if (!supabase) return null;
   const { data, error } = await supabase
@@ -170,6 +194,120 @@ export async function insertSurveyResponse(input: SurveyResponseInsert) {
       user_id: input.user_id,
       answers: input.answers,
       survey_version: input.survey_version,
+    });
+  if (error) throw error;
+}
+
+export async function fetchBestieRelationships(userId: string) {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('bestie_relationships')
+    .select('id,user_id,bestie_id,status,created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data || []) as BestieRelationshipRow[];
+}
+
+export async function deleteBestieRelationship(relationshipId: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const { error } = await supabase
+    .from('bestie_relationships')
+    .delete()
+    .eq('id', relationshipId);
+  if (error) throw error;
+}
+
+export async function insertBestieNotificationForAcceptedBesties(userId: string, type: BestieNotificationType) {
+  if (!supabase) return false;
+
+  const { data: acceptedBesties, error: relationshipError } = await supabase
+    .from('bestie_relationships')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('status', 'accepted')
+    .limit(1);
+  if (relationshipError) throw relationshipError;
+  if (!acceptedBesties?.length) return false;
+
+  const { error } = await supabase
+    .from('bestie_notifications')
+    .insert({
+      user_id: userId,
+      type,
+    });
+  if (error) throw error;
+  return true;
+}
+
+export async function fetchBestieResponsesForOwner(userId: string) {
+  if (!supabase) return [];
+
+  const { data: notifications, error: notificationError } = await supabase
+    .from('bestie_notifications')
+    .select('id,type,triggered_at')
+    .eq('user_id', userId)
+    .order('triggered_at', { ascending: false })
+    .limit(20);
+  if (notificationError) throw notificationError;
+
+  const notificationRows = (notifications || []) as BestieNotificationRow[];
+  const notificationIds = notificationRows.map((notification) => notification.id);
+  if (notificationIds.length === 0) return [];
+
+  const notificationTypeById = notificationRows.reduce((acc, notification) => {
+    acc[notification.id] = notification.type;
+    return acc;
+  }, {} as Record<string, BestieNotificationType>);
+
+  const { data: responses, error: responseError } = await supabase
+    .from('bestie_responses')
+    .select('id,notification_id,responder_id,card_id,emoji,created_at')
+    .in('notification_id', notificationIds)
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (responseError) throw responseError;
+
+  return ((responses || []) as BestieResponseRow[])
+    .map((response) => ({
+      ...response,
+      notification_type: notificationTypeById[response.notification_id],
+    }))
+    .filter((response) => response.notification_type) as BestieResponseFeedItem[];
+}
+
+export async function fetchBestieNotificationInbox(userId: string) {
+  if (!supabase) return [];
+
+  const { data, error } = await supabase.rpc('fetch_bestie_notifications');
+  if (error) throw error;
+
+  const notifications = (data || []) as BestieInboxNotification[];
+  const notificationIds = notifications.map((notification) => notification.notification_id);
+  if (notificationIds.length === 0) return [];
+
+  const { data: responses, error: responseError } = await supabase
+    .from('bestie_responses')
+    .select('notification_id')
+    .eq('responder_id', userId)
+    .in('notification_id', notificationIds);
+  if (responseError) throw responseError;
+
+  const respondedIds = new Set(((responses || []) as Pick<BestieResponseRow, 'notification_id'>[])
+    .map((response) => response.notification_id));
+  return notifications.filter((notification) => !respondedIds.has(notification.notification_id));
+}
+
+export async function insertBestieResponse(input: BestieResponseInsert) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+
+  const { error } = await supabase
+    .from('bestie_responses')
+    .insert({
+      notification_id: input.notification_id,
+      responder_id: input.responder_id,
+      card_id: input.card_id ?? null,
+      emoji: input.emoji ?? null,
     });
   if (error) throw error;
 }

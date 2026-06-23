@@ -6,6 +6,33 @@ export type FitnessGoal = 'maintain' | 'lose_fat' | 'build_muscle';
 
 export type BestieType = 'faze' | 'trehole' | 'bailang';
 
+export type BestieRelationshipStatus = 'pending' | 'accepted';
+
+export type BestieNotificationType = 'pms' | 'period';
+
+export interface BestieRelationshipRow {
+  id: string;
+  user_id: string;
+  bestie_id: string;
+  status: BestieRelationshipStatus;
+  created_at: string;
+}
+
+export interface BestieResponseFeedItem {
+  id: string;
+  notification_id: string;
+  responder_id: string;
+  card_id: string | null;
+  emoji: string | null;
+  created_at: string;
+  notification_type: BestieNotificationType;
+}
+
+export interface BestieInboxNotification {
+  notification_id: string;
+  type: BestieNotificationType;
+}
+
 export interface PMSChatMessage {
   id: string;
   role: 'user' | 'bestie';

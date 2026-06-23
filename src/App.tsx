@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud } from 'lucide-react';
-import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle } from './types';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw } from 'lucide-react';
+import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
 import { cn } from './lib/utils';
@@ -19,10 +19,17 @@ import {
   fetchUserProfile,
   upsertUserProfile,
   insertSurveyResponse,
+  fetchBestieRelationships,
+  deleteBestieRelationship,
+  insertBestieNotificationForAcceptedBesties,
+  fetchBestieResponsesForOwner,
+  fetchBestieNotificationInbox,
+  insertBestieResponse,
 } from './lib/supabase';
 
 const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
 const SURVEY_COOLDOWN_DAYS = 7;
+const BESTIE_RESPONSE_SEEN_STORAGE_KEY = 'bestieResponseSeenIds';
 
 const SURVEY_Q1_OPTIONS = [
   '大姨妈 / Clue / Flo 等专门 app',
@@ -57,6 +64,57 @@ const SURVEY_Q5_OPTIONS = [
   '饮食和补剂建议',
   '运动计划',
   '情绪管理',
+] as const;
+
+const PMS_BESTIE_CARE_CARDS = [
+  {
+    id: 'pms_1',
+    title: '我在',
+    text: '你不用一个人扛，我在这。',
+  },
+  {
+    id: 'pms_2',
+    title: '没关系',
+    text: '今天不想搭理任何人很正常，包括我，没关系。',
+  },
+  {
+    id: 'pms_3',
+    title: '我懂',
+    text: '你现在的状态我懂，什么都不用说。',
+  },
+  {
+    id: 'pms_4',
+    title: '摆烂允许',
+    text: '摆烂全权允许，我支持。',
+  },
+  {
+    id: 'pms_5',
+    title: '陪你发疯',
+    text: '姐妹我来陪你发疯，说吧。',
+  },
+] as const;
+
+const PERIOD_BESTIE_CARDS = [
+  {
+    id: 'period_1',
+    text: '恭喜你！今天你的身体在节律中进行了一次深长呼吸，感谢她温柔而笃定的运转。希望你今天有吃到喜欢的食物，见到喜欢的人，在做喜欢的事！',
+  },
+  {
+    id: 'period_2',
+    text: '她来了。你的身体记得自己的节奏，多厉害。',
+  },
+  {
+    id: 'period_3',
+    text: '新的一轮开始了，好好对自己。',
+  },
+] as const;
+
+const PERIOD_BESTIE_EMOJIS = [
+  { emoji: '🩸', label: '卫生巾' },
+  { emoji: '🍵', label: '红糖水' },
+  { emoji: '🫂', label: '拥抱' },
+  { emoji: '🌸', label: '小花' },
+  { emoji: '🍫', label: '巧克力' },
 ] as const;
 
 const createEmptySurveyResponse = (): CycleSurveyResponse => ({
@@ -111,6 +169,24 @@ const getAuthErrorMessage = (error: unknown) => {
   return msg;
 };
 
+const getBestieDisplayName = (userId: string) => `Bestie ${userId.slice(0, 4).toUpperCase()}`;
+
+const getSeenBestieResponseIds = () => {
+  try {
+    const raw = localStorage.getItem(BESTIE_RESPONSE_SEEN_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed as string[] : []);
+  } catch {
+    return new Set<string>();
+  }
+};
+
+const markBestieResponseSeen = (responseId: string) => {
+  const seen = getSeenBestieResponseIds();
+  seen.add(responseId);
+  localStorage.setItem(BESTIE_RESPONSE_SEEN_STORAGE_KEY, JSON.stringify([...seen]));
+};
+
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -152,6 +228,14 @@ export default function App() {
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [lastSignupEmail, setLastSignupEmail] = useState('');
   const [cycleSyncError, setCycleSyncError] = useState<string | null>(null);
+  const [bestieRelationships, setBestieRelationships] = useState<BestieRelationshipRow[]>([]);
+  const [bestieLoading, setBestieLoading] = useState(false);
+  const [bestieMessage, setBestieMessage] = useState<string | null>(null);
+  const [bestieResponseAlert, setBestieResponseAlert] = useState<BestieResponseFeedItem | null>(null);
+  const [bestieInbox, setBestieInbox] = useState<BestieInboxNotification[]>([]);
+  const [bestieInboxLoading, setBestieInboxLoading] = useState(false);
+  const [bestieInboxMessage, setBestieInboxMessage] = useState<string | null>(null);
+  const [showBestieCare, setShowBestieCare] = useState(false);
 
   useEffect(() => {
     // Load data from local storage
@@ -523,6 +607,7 @@ export default function App() {
     const newHistory = [...seededHistory, newRecord];
     setPeriodHistory(newHistory);
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
+    notifyAcceptedBesties('period');
 
     if (cycleData) {
       const previousCurrent = cycleData.currentPeriodStartDate || cycleData.startDate;
@@ -717,6 +802,7 @@ export default function App() {
     if (pmsPromptDate === todayStr) return;
 
     localStorage.setItem('pmsPromptDate', todayStr);
+    notifyAcceptedBesties('pms');
     setShowPMSPrompt(true);
   };
 
@@ -896,8 +982,172 @@ export default function App() {
     await saveCycleData(cycleData);
   };
 
+  const refreshBestieRelationships = async () => {
+    if (!isSupabaseConfigured || !supabaseUserId) {
+      setBestieRelationships([]);
+      return;
+    }
+
+    setBestieLoading(true);
+    try {
+      const rows = await fetchBestieRelationships(supabaseUserId);
+      setBestieRelationships(rows);
+      setBestieMessage(null);
+    } catch (error) {
+      setBestieMessage(`Bestie 列表同步失败：${getAuthErrorMessage(error)}`);
+      console.warn('[supabase] fetch bestie relationships failed', error);
+    } finally {
+      setBestieLoading(false);
+    }
+  };
+
+  const refreshBestieResponses = async () => {
+    if (!isSupabaseConfigured || !supabaseUserId) {
+      setBestieResponseAlert(null);
+      return;
+    }
+
+    try {
+      const responses = await fetchBestieResponsesForOwner(supabaseUserId);
+      const seen = getSeenBestieResponseIds();
+      const latestUnseen = responses.find((response) => !seen.has(response.id)) ?? null;
+      setBestieResponseAlert(latestUnseen);
+    } catch (error) {
+      console.warn('[supabase] fetch bestie responses failed', error);
+    }
+  };
+
+  const refreshBestieInbox = async () => {
+    if (!isSupabaseConfigured || !supabaseUserId) {
+      setBestieInbox([]);
+      setBestieInboxMessage(null);
+      return;
+    }
+
+    setBestieInboxLoading(true);
+    try {
+      const notifications = await fetchBestieNotificationInbox(supabaseUserId);
+      setBestieInbox(notifications);
+      setBestieInboxMessage(null);
+    } catch (error) {
+      setBestieInboxMessage(`闺蜜关怀同步失败：${getAuthErrorMessage(error)}`);
+      console.warn('[supabase] fetch bestie inbox failed', error);
+    } finally {
+      setBestieInboxLoading(false);
+    }
+  };
+
+  const handleSendBestieResponse = async (notification: BestieInboxNotification, payload: { cardId?: string; emoji?: string }) => {
+    if (!supabaseUserId) {
+      setBestieInboxMessage('请先登录账号后再回应');
+      return;
+    }
+
+    setBestieInboxLoading(true);
+    setBestieInboxMessage(null);
+    try {
+      await insertBestieResponse({
+        notification_id: notification.notification_id,
+        responder_id: supabaseUserId,
+        card_id: payload.cardId ?? null,
+        emoji: payload.emoji ?? null,
+      });
+      setBestieInbox((prev) => prev.filter((item) => item.notification_id !== notification.notification_id));
+      setBestieInboxMessage('你的关怀已经送达');
+    } catch (error) {
+      const message = getAuthErrorMessage(error);
+      const lower = message.toLowerCase();
+      if (lower.includes('duplicate key') || lower.includes('bestie_responses_one_per_notification')) {
+        setBestieInbox((prev) => prev.filter((item) => item.notification_id !== notification.notification_id));
+        setBestieInboxMessage('这条关怀已经被送达啦');
+      } else {
+        setBestieInboxMessage(`发送失败：${message}`);
+      }
+      console.warn('[supabase] insert bestie response failed', error);
+    } finally {
+      setBestieInboxLoading(false);
+    }
+  };
+
+  const notifyAcceptedBesties = async (type: BestieNotificationType) => {
+    if (!isSupabaseConfigured || !supabaseUserId) return;
+
+    try {
+      const created = await insertBestieNotificationForAcceptedBesties(supabaseUserId, type);
+      if (created) {
+        setBestieMessage(type === 'pms' ? '已悄悄通知你的 Bestie：你可能正在 PMS。' : '已通知你的 Bestie：今天是经期第一天。');
+      }
+    } catch (error) {
+      setBestieMessage(`Bestie 通知发送失败：${getAuthErrorMessage(error)}`);
+      console.warn('[supabase] insert bestie notification failed', error);
+    }
+  };
+
+  const handleDeleteBestieRelationship = async (relationshipId: string) => {
+    setBestieLoading(true);
+    setBestieMessage(null);
+    try {
+      await deleteBestieRelationship(relationshipId);
+      setBestieRelationships((prev) => prev.filter((relationship) => relationship.id !== relationshipId));
+      setBestieMessage('已移除这个 Bestie');
+    } catch (error) {
+      setBestieMessage(`删除失败：${getAuthErrorMessage(error)}`);
+    } finally {
+      setBestieLoading(false);
+    }
+  };
+
+  const bestieInviteLink = (() => {
+    if (!supabaseUserId || typeof window === 'undefined') return '';
+    const url = new URL(window.location.origin + window.location.pathname);
+    url.searchParams.set('bestieInvite', supabaseUserId);
+    return url.toString();
+  })();
+
+  const handleCopyBestieInviteLink = async () => {
+    if (!bestieInviteLink) {
+      setBestieMessage('请先登录账号，再生成邀请链接');
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(bestieInviteLink);
+      setBestieMessage('邀请链接已复制');
+    } catch {
+      setBestieMessage('复制失败，可以手动选中链接复制');
+    }
+  };
+
+  const dismissBestieResponseAlert = () => {
+    if (bestieResponseAlert) {
+      markBestieResponseSeen(bestieResponseAlert.id);
+    }
+    setBestieResponseAlert(null);
+  };
+
+  useEffect(() => {
+    if (!supabaseUserId) {
+      setBestieRelationships([]);
+      setBestieResponseAlert(null);
+      setBestieInbox([]);
+      return;
+    }
+
+    refreshBestieRelationships();
+    refreshBestieResponses();
+    refreshBestieInbox();
+    const interval = window.setInterval(() => {
+      refreshBestieResponses();
+      refreshBestieInbox();
+    }, 60_000);
+
+    return () => window.clearInterval(interval);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabaseUserId]);
+
   const supabaseConfigError = getSupabaseConfigError();
   const hasCloudSyncIssue = Boolean(cycleSyncError && cycleSyncError !== supabaseConfigError);
+  const acceptedBestieCount = bestieRelationships.filter((relationship) => relationship.status === 'accepted').length;
 
   const SOSInitModal = () => (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
@@ -1373,6 +1623,63 @@ export default function App() {
             );
           })()}
 
+        {supabaseUserId && (
+          <div className="mt-3 rounded-2xl border border-[#87A878]/20 bg-white px-4 py-3 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-[#87A878]/12 text-[#6d8f60] flex items-center justify-center flex-shrink-0">
+                  <Heart className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900">闺蜜关怀</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    {bestieInbox.length > 0 ? `${bestieInbox.length} 条状态等你回应` : '暂时没有待回应状态'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setShowBestieCare(true);
+                  refreshBestieInbox();
+                }}
+                className="rounded-full bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] transition-colors"
+              >
+                打开
+              </button>
+            </div>
+          </div>
+        )}
+
+        {bestieResponseAlert && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-3 rounded-2xl border border-[#87A878]/25 bg-white px-4 py-3 shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-[#87A878]/12 text-[#6d8f60] flex items-center justify-center flex-shrink-0">
+                  <Heart className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900">
+                    {getBestieDisplayName(bestieResponseAlert.responder_id)} 给你发了一个拥抱
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {bestieResponseAlert.notification_type === 'period' ? '经期第一天的温柔补给已送达。' : 'PMS 时刻有人在认真接住你。'}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={dismissBestieResponseAlert}
+                className="text-xs font-medium text-[#4a6e3d] bg-[#87A878]/10 rounded-full px-3 py-1.5 hover:bg-[#87A878]/15 whitespace-nowrap"
+              >
+                收下
+              </button>
+            </div>
+          </motion.div>
+        )}
+
         {shouldShowSurveyInvite && latestCompletedSurveyCycle && (
           <div className="mt-3 p-4 bg-white border border-[#87A878]/20 rounded-2xl shadow-sm">
             <div className="flex items-start justify-between gap-3">
@@ -1594,6 +1901,11 @@ export default function App() {
             authPassword={authPassword}
             authLoading={authLoading}
             authMessage={authMessage}
+            bestieRelationships={bestieRelationships}
+            bestieInviteLink={bestieInviteLink}
+            acceptedBestieCount={acceptedBestieCount}
+            bestieLoading={bestieLoading}
+            bestieMessage={bestieMessage}
             onAuthModeChange={setAuthMode}
             onAuthEmailChange={setAuthEmail}
             onAuthPasswordChange={setAuthPassword}
@@ -1601,6 +1913,9 @@ export default function App() {
             onAuthSignOut={handleAuthSignOut}
             onResendSignupMail={handleResendSignupMail}
             onRetryCloudSync={handleRetryCloudSync}
+            onRefreshBesties={refreshBestieRelationships}
+            onDeleteBestie={handleDeleteBestieRelationship}
+            onCopyBestieInviteLink={handleCopyBestieInviteLink}
           />
         )}
       </AnimatePresence>
@@ -1664,6 +1979,19 @@ export default function App() {
 
       <AnimatePresence>
         {showCycleSurvey && renderCycleSurveyModal()}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showBestieCare && (
+          <BestieCareModal
+            notifications={bestieInbox}
+            loading={bestieInboxLoading}
+            message={bestieInboxMessage}
+            onClose={() => setShowBestieCare(false)}
+            onRefresh={refreshBestieInbox}
+            onSend={handleSendBestieResponse}
+          />
+        )}
       </AnimatePresence>
 
       {/* PMS Bestie Modals */}
@@ -1756,6 +2084,135 @@ function ModuleCard({ title, subtitle, icon, children, index = 0 }: { title: str
         {children}
       </div>
     </motion.section>
+  );
+}
+
+function BestieCareModal({
+  notifications,
+  loading,
+  message,
+  onClose,
+  onRefresh,
+  onSend,
+}: {
+  notifications: BestieInboxNotification[],
+  loading: boolean,
+  message: string | null,
+  onClose: () => void,
+  onRefresh: () => void,
+  onSend: (notification: BestieInboxNotification, payload: { cardId?: string; emoji?: string }) => void,
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+        className="bg-[#fcfcf9] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <p className="text-xs uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">Bestie care</p>
+            <h2 className="text-2xl font-serif font-medium mt-1">闺蜜关怀</h2>
+            <p className="text-xs text-gray-500 leading-relaxed mt-1">
+              这里只展示 PMS / 经期状态，不显示对方的年龄、体重或任何身体细节。
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="p-2 bg-gray-100 rounded-full text-gray-600 hover:bg-gray-200 disabled:opacity-50"
+              aria-label="刷新闺蜜关怀"
+            >
+              <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
+            </button>
+            <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {message && (
+          <div className="mb-4 rounded-xl border border-[#87A878]/20 bg-[#87A878]/8 px-3 py-2 text-xs text-[#4a6e3d]">
+            {message}
+          </div>
+        )}
+
+        {notifications.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-8 text-center">
+            <Heart className="w-8 h-8 text-[#87A878] mx-auto mb-3" />
+            <p className="text-sm font-medium text-gray-800">{loading ? '正在同步关怀列表' : '现在没有待回应的状态'}</p>
+            <p className="text-xs text-gray-500 leading-relaxed mt-1">等她分享 PMS 或经期状态时，你可以在这里送上一张卡片。</p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {notifications.map((notification) => (
+              <div key={notification.notification_id} className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+                {notification.type === 'pms' ? (
+                  <>
+                    <div className="mb-3">
+                      <p className="text-xs uppercase tracking-[0.18em] text-[#8A75B8] font-semibold">PMS support</p>
+                      <h3 className="text-lg font-serif font-medium mt-1">她可能正在经历一个低谷时刻</h3>
+                      <p className="text-xs text-gray-500 leading-relaxed mt-1">选一张轻轻接住她的卡片，不讲道理，不催她变好。</p>
+                    </div>
+                    <div className="space-y-2">
+                      {PMS_BESTIE_CARE_CARDS.map((card) => (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => onSend(notification, { cardId: card.id })}
+                          disabled={loading}
+                          className="w-full rounded-xl border border-[#8A75B8]/15 bg-[#8A75B8]/5 px-3 py-3 text-left hover:border-[#8A75B8]/30 hover:bg-[#8A75B8]/10 disabled:opacity-60"
+                        >
+                          <p className="text-sm font-medium text-gray-900">{card.title}</p>
+                          <p className="text-xs text-gray-600 leading-relaxed mt-1">{card.text}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="mb-4">
+                      <p className="text-xs uppercase tracking-[0.18em] text-[#D97790] font-semibold">Period day one</p>
+                      <h3 className="text-lg font-serif font-medium mt-1">她的身体完成了一次深长呼吸</h3>
+                      <div className="space-y-2 mt-2">
+                        {PERIOD_BESTIE_CARDS.map((card) => (
+                          <p key={card.id} className="text-sm text-gray-700 leading-relaxed">
+                            {card.text}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {PERIOD_BESTIE_EMOJIS.map((item) => (
+                        <button
+                          key={item.emoji}
+                          type="button"
+                          onClick={() => onSend(notification, { emoji: item.emoji })}
+                          disabled={loading}
+                          className="rounded-xl border border-rose-100 bg-rose-50 px-2 py-3 text-center hover:bg-rose-100 disabled:opacity-60"
+                        >
+                          <span className="block text-2xl leading-none">{item.emoji}</span>
+                          <span className="block text-xs text-rose-700 mt-1">{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -2353,6 +2810,11 @@ function SettingsModal({
   authPassword,
   authLoading,
   authMessage,
+  bestieRelationships,
+  bestieInviteLink,
+  acceptedBestieCount,
+  bestieLoading,
+  bestieMessage,
   onAuthModeChange,
   onAuthEmailChange,
   onAuthPasswordChange,
@@ -2360,6 +2822,9 @@ function SettingsModal({
   onAuthSignOut,
   onResendSignupMail,
   onRetryCloudSync,
+  onRefreshBesties,
+  onDeleteBestie,
+  onCopyBestieInviteLink,
 }: {
   onClose: () => void,
   onSave: (d: CycleData) => void | Promise<void>,
@@ -2373,6 +2838,11 @@ function SettingsModal({
   authPassword: string,
   authLoading: boolean,
   authMessage: string | null,
+  bestieRelationships: BestieRelationshipRow[],
+  bestieInviteLink: string,
+  acceptedBestieCount: number,
+  bestieLoading: boolean,
+  bestieMessage: string | null,
   onAuthModeChange: (mode: 'login' | 'signup') => void,
   onAuthEmailChange: (value: string) => void,
   onAuthPasswordChange: (value: string) => void,
@@ -2380,6 +2850,9 @@ function SettingsModal({
   onAuthSignOut: () => void,
   onResendSignupMail: () => void,
   onRetryCloudSync: () => void,
+  onRefreshBesties: () => void,
+  onDeleteBestie: (relationshipId: string) => void,
+  onCopyBestieInviteLink: () => void,
 }) {
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
     initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
@@ -2436,6 +2909,10 @@ function SettingsModal({
     }
     return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
   })();
+  const canInviteBestie = Boolean(supabaseUserId && acceptedBestieCount < 3);
+  const bestieInviteQrUrl = bestieInviteLink
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=8&data=${encodeURIComponent(bestieInviteLink)}`
+    : '';
 
   const validate = (): string | null => {
     if (!lastPeriodStartDate) return '请填写上一次月经开始日期';
@@ -2632,6 +3109,119 @@ function SettingsModal({
 
             {authMessage && (
               <p className="text-xs text-gray-600">{authMessage}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="mb-5 rounded-2xl border border-[#87A878]/20 bg-white/90 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-black/5 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-[#87A878]/12 text-[#6d8f60] flex items-center justify-center flex-shrink-0">
+                <Heart className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-gray-900">我的 Bestie</p>
+                <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  已连接 {acceptedBestieCount}/3 位。她们只会看到 PMS / 经期状态，不会看到年龄、体重或症状细节。
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onRefreshBesties}
+              disabled={bestieLoading || !supabaseUserId}
+              className="p-2 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50"
+              aria-label="刷新 Bestie 列表"
+            >
+              <RefreshCw className={cn('w-4 h-4', bestieLoading && 'animate-spin')} />
+            </button>
+          </div>
+
+          <div className="px-4 py-4 space-y-4">
+            {!supabaseUserId ? (
+              <div className="rounded-xl border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
+                登录后可以邀请 Bestie，并在 PMS 或经期第一天自动发送状态提醒。
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  {bestieRelationships.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
+                      还没有添加 Bestie。复制邀请链接或让对方扫二维码，等她接受后就会出现在这里。
+                    </div>
+                  ) : (
+                    bestieRelationships.map((relationship) => {
+                      const isAccepted = relationship.status === 'accepted';
+                      return (
+                        <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(relationship.bestie_id)}</p>
+                            <p className="text-xs text-gray-500 mt-0.5">
+                              {isAccepted ? '已连接，可以收到你的状态提醒' : '邀请待接受'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 flex-shrink-0">
+                            <span className={cn(
+                              'text-[10px] px-2 py-1 rounded-full',
+                              isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
+                            )}>
+                              {isAccepted ? 'accepted' : 'pending'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteBestie(relationship.id)}
+                              disabled={bestieLoading}
+                              className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                              aria-label="删除 Bestie 关系"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className={cn('rounded-xl border px-3 py-3', canInviteBestie ? 'border-[#87A878]/20 bg-[#f3f6ef]' : 'border-gray-200 bg-gray-50')}>
+                  <div className="flex items-start gap-3">
+                    <div className="w-20 h-20 rounded-xl bg-white border border-black/5 flex items-center justify-center overflow-hidden flex-shrink-0">
+                      {bestieInviteQrUrl && canInviteBestie ? (
+                        <img src={bestieInviteQrUrl} alt="Bestie 邀请二维码" className="w-full h-full object-cover" />
+                      ) : (
+                        <QrCode className="w-8 h-8 text-gray-300" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-[#4a6e3d]">
+                        <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                        <p className="text-xs font-medium">邀请链接 / 二维码</p>
+                      </div>
+                      <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                        {acceptedBestieCount >= 3
+                          ? '已达到 3 位 Bestie 上限，删除一个关系后可以继续邀请。'
+                          : '发给对方后，她需要用同一个 app 接受邀请。'}
+                      </p>
+                      {bestieInviteLink && (
+                        <p className="mt-2 text-[10px] text-gray-400 break-all line-clamp-2">{bestieInviteLink}</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onCopyBestieInviteLink}
+                        disabled={!canInviteBestie}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] disabled:bg-gray-200 disabled:text-gray-400"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        复制邀请链接
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {bestieMessage && (
+              <p className="text-xs text-gray-600">{bestieMessage}</p>
             )}
           </div>
         </div>
