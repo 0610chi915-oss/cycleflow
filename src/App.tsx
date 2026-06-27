@@ -14,6 +14,8 @@ import {
   signOutFromSupabase,
   signUpWithEmail,
   resendSignupConfirmation,
+  sendPasswordResetEmail,
+  updateCurrentUserPassword,
   sendPhoneLoginOtp,
   verifyPhoneLoginOtp,
   fetchUserCycleState,
@@ -238,6 +240,8 @@ export default function App() {
   const [showEmailFallback, setShowEmailFallback] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [authLoading, setAuthLoading] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
@@ -396,6 +400,13 @@ export default function App() {
       if (cancelled) return;
       const uid = session?.user?.id ?? null;
       setSupabaseUserId(uid);
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+        setShowSettings(true);
+        setAuthMessage('请输入新密码完成重置');
+        return;
+      }
 
       if (uid) {
         try {
@@ -1035,16 +1046,61 @@ export default function App() {
   };
 
   const handleResendSignupMail = async () => {
-    if (!lastSignupEmail) {
-      setAuthMessage('请先完成一次注册');
+    const email = lastSignupEmail || authEmail.trim();
+    if (!email) {
+      setAuthMessage('请输入邮箱后再重发确认邮件');
       return;
     }
 
     try {
-      await resendSignupConfirmation(lastSignupEmail);
+      await resendSignupConfirmation(email);
       setAuthMessage('确认邮件已重发，请检查收件箱和垃圾箱');
     } catch (error) {
       setAuthMessage(getAuthErrorMessage(error));
+    }
+  };
+
+  const handleSendPasswordReset = async () => {
+    if (!isSupabaseConfigured) {
+      setAuthMessage(getSupabaseConfigError());
+      return;
+    }
+
+    const email = authEmail.trim();
+    if (!email) {
+      setAuthMessage('请输入邮箱后再发送重置邮件');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      await sendPasswordResetEmail(email);
+      setAuthMessage('重置密码邮件已发送，请检查收件箱和垃圾箱');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleUpdatePassword = async () => {
+    if (!newPassword || newPassword.length < 6) {
+      setAuthMessage('请输入至少 6 位的新密码');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      await updateCurrentUserPassword(newPassword);
+      setNewPassword('');
+      setIsPasswordRecovery(false);
+      setAuthMessage('密码已更新，可以继续使用当前账号');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -1977,6 +2033,8 @@ export default function App() {
             authMode={authMode}
             authEmail={authEmail}
             authPassword={authPassword}
+            newPassword={newPassword}
+            isPasswordRecovery={isPasswordRecovery}
             authLoading={authLoading}
             authMessage={authMessage}
             bestieRelationships={bestieRelationships}
@@ -1990,11 +2048,14 @@ export default function App() {
             onAuthModeChange={setAuthMode}
             onAuthEmailChange={setAuthEmail}
             onAuthPasswordChange={setAuthPassword}
+            onNewPasswordChange={setNewPassword}
             onSendPhoneOtp={handleSendPhoneOtp}
             onVerifyPhoneOtp={handleVerifyPhoneOtp}
             onAuthSubmit={handleAuthSubmit}
             onAuthSignOut={handleAuthSignOut}
             onResendSignupMail={handleResendSignupMail}
+            onSendPasswordReset={handleSendPasswordReset}
+            onUpdatePassword={handleUpdatePassword}
             onRetryCloudSync={handleRetryCloudSync}
             onRefreshBesties={refreshBestieRelationships}
             onDeleteBestie={handleDeleteBestieRelationship}
@@ -2895,6 +2956,8 @@ function SettingsModal({
   authMode,
   authEmail,
   authPassword,
+  newPassword,
+  isPasswordRecovery,
   authLoading,
   authMessage,
   bestieRelationships,
@@ -2908,11 +2971,14 @@ function SettingsModal({
   onAuthModeChange,
   onAuthEmailChange,
   onAuthPasswordChange,
+  onNewPasswordChange,
   onSendPhoneOtp,
   onVerifyPhoneOtp,
   onAuthSubmit,
   onAuthSignOut,
   onResendSignupMail,
+  onSendPasswordReset,
+  onUpdatePassword,
   onRetryCloudSync,
   onRefreshBesties,
   onDeleteBestie,
@@ -2932,6 +2998,8 @@ function SettingsModal({
   authMode: 'login' | 'signup',
   authEmail: string,
   authPassword: string,
+  newPassword: string,
+  isPasswordRecovery: boolean,
   authLoading: boolean,
   authMessage: string | null,
   bestieRelationships: BestieRelationshipRow[],
@@ -2945,11 +3013,14 @@ function SettingsModal({
   onAuthModeChange: (mode: 'login' | 'signup') => void,
   onAuthEmailChange: (value: string) => void,
   onAuthPasswordChange: (value: string) => void,
+  onNewPasswordChange: (value: string) => void,
   onSendPhoneOtp: () => void,
   onVerifyPhoneOtp: () => void,
   onAuthSubmit: () => void,
   onAuthSignOut: () => void,
   onResendSignupMail: () => void,
+  onSendPasswordReset: () => void,
+  onUpdatePassword: () => void,
   onRetryCloudSync: () => void,
   onRefreshBesties: () => void,
   onDeleteBestie: (relationshipId: string) => void,
@@ -3148,7 +3219,33 @@ function SettingsModal({
               </div>
             )}
 
-            {!supabaseUserId && !supabaseConfigError && (
+            {isPasswordRecovery && !supabaseConfigError && (
+              <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
+                <div>
+                  <p className="text-sm font-medium text-gray-900">设置新密码</p>
+                  <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+                    请输入一个新密码，保存后就可以继续登录和同步数据。
+                  </p>
+                </div>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => onNewPasswordChange(e.target.value)}
+                  placeholder="新密码（至少 6 位）"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                />
+                <button
+                  type="button"
+                  onClick={onUpdatePassword}
+                  disabled={authLoading}
+                  className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+                >
+                  保存新密码
+                </button>
+              </div>
+            )}
+
+            {!supabaseUserId && !isPasswordRecovery && !supabaseConfigError && (
               <>
                 <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -3213,6 +3310,16 @@ function SettingsModal({
                     >
                       重发确认邮件
                     </button>
+                    {authMode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={onSendPasswordReset}
+                        disabled={authLoading}
+                        className="text-xs px-3 py-2 rounded-lg bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-60"
+                      >
+                        忘记密码
+                      </button>
+                    )}
                   </div>
                 </div>
               </>
