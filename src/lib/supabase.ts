@@ -3,6 +3,7 @@ import type { BestieInboxNotification, BestieNotificationType, BestieRelationshi
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const APP_URL = import.meta.env.VITE_APP_URL as string | undefined;
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -28,6 +29,10 @@ function isEmailPasswordUser(user: User | null | undefined) {
   return !isAnonymous;
 }
 
+function getAuthRedirectUrl() {
+  return APP_URL || window.location.origin;
+}
+
 export async function getCurrentUserId(): Promise<string | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getUser();
@@ -48,6 +53,9 @@ export async function signUpWithEmail(email: string, password: string) {
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
+    options: {
+      emailRedirectTo: getAuthRedirectUrl(),
+    },
   });
   if (error) throw error;
   return data;
@@ -58,6 +66,9 @@ export async function resendSignupConfirmation(email: string) {
   const { error } = await supabase.auth.resend({
     type: 'signup',
     email,
+    options: {
+      emailRedirectTo: getAuthRedirectUrl(),
+    },
   });
   if (error) throw error;
 }
@@ -65,7 +76,7 @@ export async function resendSignupConfirmation(email: string) {
 export async function sendPasswordResetEmail(email: string) {
   if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: window.location.origin,
+    redirectTo: getAuthRedirectUrl(),
   });
   if (error) throw error;
 }
