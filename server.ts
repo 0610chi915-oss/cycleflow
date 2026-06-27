@@ -1,7 +1,102 @@
 import 'dotenv/config';
 import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import DysmsapiClient, { SendSmsRequest } from '@alicloud/dysmsapi20170525';
+import { Config as OpenApiConfig } from '@alicloud/openapi-client';
+import { Webhook } from 'standardwebhooks';
 
 const app = express();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isProduction = process.env.NODE_ENV === 'production';
+
+function createAliyunSmsClient() {
+  const accessKeyId = process.env.ALIYUN_ACCESS_KEY_ID?.trim();
+  const accessKeySecret = process.env.ALIYUN_ACCESS_KEY_SECRET?.trim();
+  if (!accessKeyId || !accessKeySecret) {
+    throw new Error('Aliyun SMS credentials are not configured');
+  }
+
+  return new DysmsapiClient(new OpenApiConfig({
+    accessKeyId,
+    accessKeySecret,
+    endpoint: process.env.ALIYUN_SMS_ENDPOINT?.trim() || 'dysmsapi.aliyuncs.com',
+  }));
+}
+
+function extractSupabaseSmsPayload(body: unknown) {
+  const payload = body as {
+    user?: { phone?: string },
+    sms?: { otp?: string },
+  };
+
+  return {
+    phone: payload.user?.phone?.trim() || '',
+    otp: payload.sms?.otp?.trim() || '',
+  };
+}
+
+function verifySupabaseSmsHook(req: express.Request) {
+  const hookSecret = process.env.SUPABASE_SMS_HOOK_SECRET?.trim();
+  if (!hookSecret) {
+    throw new Error('SMS hook secret is not configured');
+  }
+
+  const payload = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
+  const headers = Object.fromEntries(
+    Object.entries(req.headers).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.join(',') : value || '',
+    ])
+  );
+  return new Webhook(hookSecret).verify(payload, headers);
+}
+
+// Supabase Auth Send SMS Hook -> Aliyun SMS.
+// Configure this URL in Supabase Auth Hooks; keep ALIYUN_* secrets server-only.
+app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async (req, res) => {
+  let payload: unknown;
+  try {
+    payload = verifySupabaseSmsHook(req);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unauthorized SMS hook request';
+    const status = message.includes('not configured') ? 500 : 401;
+    return res.status(status).json({ error: { message } });
+  }
+
+  const signName = process.env.ALIYUN_SMS_SIGN_NAME?.trim();
+  const templateCode = process.env.ALIYUN_SMS_TEMPLATE_CODE?.trim();
+  if (!signName || !templateCode) {
+    return res.status(500).json({ error: { message: 'Aliyun SMS sign/template are not configured' } });
+  }
+
+  const { phone, otp } = extractSupabaseSmsPayload(payload);
+  if (!phone || !otp) {
+    return res.status(400).json({ error: { message: 'Missing phone or otp in SMS hook payload' } });
+  }
+
+  try {
+    const client = createAliyunSmsClient();
+    const request = new SendSmsRequest({
+      phoneNumbers: phone.replace(/^\+86/, ''),
+      signName,
+      templateCode,
+      templateParam: JSON.stringify({ code: otp }),
+    });
+    const response = await client.sendSms(request);
+    const code = response.body?.code;
+    if (code && code !== 'OK') {
+      console.error('[sms-hook] Aliyun SMS failed', response.body);
+      return res.status(502).json({ error: { message: response.body?.message || 'Aliyun SMS request failed' } });
+    }
+
+    return res.json({});
+  } catch (error) {
+    console.error('[sms-hook] request failed', error);
+    return res.status(500).json({ error: { message: 'SMS hook failed' } });
+  }
+});
+
 app.use(express.json());
 
 // ── PMS Bestie Chat ──────────────────────────────────────────────────────────
@@ -99,5 +194,13 @@ app.post('/api/pms-chat', async (req, res) => {
   }
 });
 
-const PORT = 3001;
-app.listen(PORT, () => console.log(`CycleFlow API server → http://localhost:${PORT}`));
+if (isProduction) {
+  const distDir = path.join(__dirname, 'dist');
+  app.use(express.static(distDir));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+const PORT = Number(process.env.PORT || 3001);
+app.listen(PORT, () => console.log(`CycleFlow server → http://localhost:${PORT}`));

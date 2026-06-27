@@ -62,6 +62,30 @@ export async function resendSignupConfirmation(email: string) {
   if (error) throw error;
 }
 
+export async function sendPhoneLoginOtp(phone: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const { data, error } = await supabase.auth.signInWithOtp({
+    phone,
+    options: {
+      shouldCreateUser: true,
+      channel: 'sms',
+    },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function verifyPhoneLoginOtp(phone: string, token: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const { data, error } = await supabase.auth.verifyOtp({
+    phone,
+    token,
+    type: 'sms',
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function signInWithEmail(email: string, password: string) {
   if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
   const { data, error } = await supabase.auth.signInWithPassword({

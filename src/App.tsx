@@ -14,6 +14,8 @@ import {
   signOutFromSupabase,
   signUpWithEmail,
   resendSignupConfirmation,
+  sendPhoneLoginOtp,
+  verifyPhoneLoginOtp,
   fetchUserCycleState,
   upsertUserCycleState,
   fetchUserProfile,
@@ -171,6 +173,15 @@ const getAuthErrorMessage = (error: unknown) => {
 
 const getBestieDisplayName = (userId: string) => `Bestie ${userId.slice(0, 4).toUpperCase()}`;
 
+const normalizeMainlandPhone = (input: string) => {
+  const compact = input.trim().replace(/[\s-]/g, '');
+  if (!compact) return '';
+  if (compact.startsWith('+')) return compact;
+  if (/^1\d{10}$/.test(compact)) return `+86${compact}`;
+  if (/^86(1\d{10})$/.test(compact)) return `+${compact}`;
+  return compact;
+};
+
 const getSeenBestieResponseIds = () => {
   try {
     const raw = localStorage.getItem(BESTIE_RESPONSE_SEEN_STORAGE_KEY);
@@ -221,6 +232,10 @@ export default function App() {
 
   // Supabase auth + sync state
   const [supabaseUserId, setSupabaseUserId] = useState<string | null>(null);
+  const [authPhone, setAuthPhone] = useState('');
+  const [authOtp, setAuthOtp] = useState('');
+  const [smsCooldown, setSmsCooldown] = useState(0);
+  const [showEmailFallback, setShowEmailFallback] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
@@ -277,6 +292,12 @@ export default function App() {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    if (smsCooldown <= 0) return;
+    const timer = window.setTimeout(() => setSmsCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [smsCooldown]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -940,6 +961,59 @@ export default function App() {
         await signInWithEmail(email, authPassword);
         setAuthMessage('登录成功');
       }
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSendPhoneOtp = async () => {
+    if (!isSupabaseConfigured) {
+      setAuthMessage(getSupabaseConfigError());
+      return;
+    }
+
+    const phone = normalizeMainlandPhone(authPhone);
+    if (!phone || !/^\+\d{8,15}$/.test(phone)) {
+      setAuthMessage('请输入正确手机号，例如 13800138000');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      await sendPhoneLoginOtp(phone);
+      setAuthPhone(phone);
+      setSmsCooldown(60);
+      setAuthMessage('验证码已发送，10 分钟内有效');
+    } catch (error) {
+      setAuthMessage(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleVerifyPhoneOtp = async () => {
+    if (!isSupabaseConfigured) {
+      setAuthMessage(getSupabaseConfigError());
+      return;
+    }
+
+    const phone = normalizeMainlandPhone(authPhone);
+    const token = authOtp.trim();
+    if (!phone || !token) {
+      setAuthMessage('请输入手机号和短信验证码');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      await verifyPhoneLoginOtp(phone, token);
+      setAuthPhone(phone);
+      setAuthOtp('');
+      setAuthMessage('手机号登录成功');
     } catch (error) {
       setAuthMessage(getAuthErrorMessage(error));
     } finally {
@@ -1896,6 +1970,10 @@ export default function App() {
             supabaseConfigError={supabaseConfigError}
             hasCloudSyncIssue={hasCloudSyncIssue}
             cycleSyncError={cycleSyncError}
+            authPhone={authPhone}
+            authOtp={authOtp}
+            smsCooldown={smsCooldown}
+            showEmailFallback={showEmailFallback}
             authMode={authMode}
             authEmail={authEmail}
             authPassword={authPassword}
@@ -1906,9 +1984,14 @@ export default function App() {
             acceptedBestieCount={acceptedBestieCount}
             bestieLoading={bestieLoading}
             bestieMessage={bestieMessage}
+            onAuthPhoneChange={setAuthPhone}
+            onAuthOtpChange={setAuthOtp}
+            onShowEmailFallbackChange={setShowEmailFallback}
             onAuthModeChange={setAuthMode}
             onAuthEmailChange={setAuthEmail}
             onAuthPasswordChange={setAuthPassword}
+            onSendPhoneOtp={handleSendPhoneOtp}
+            onVerifyPhoneOtp={handleVerifyPhoneOtp}
             onAuthSubmit={handleAuthSubmit}
             onAuthSignOut={handleAuthSignOut}
             onResendSignupMail={handleResendSignupMail}
@@ -2805,6 +2888,10 @@ function SettingsModal({
   supabaseConfigError,
   hasCloudSyncIssue,
   cycleSyncError,
+  authPhone,
+  authOtp,
+  smsCooldown,
+  showEmailFallback,
   authMode,
   authEmail,
   authPassword,
@@ -2815,9 +2902,14 @@ function SettingsModal({
   acceptedBestieCount,
   bestieLoading,
   bestieMessage,
+  onAuthPhoneChange,
+  onAuthOtpChange,
+  onShowEmailFallbackChange,
   onAuthModeChange,
   onAuthEmailChange,
   onAuthPasswordChange,
+  onSendPhoneOtp,
+  onVerifyPhoneOtp,
   onAuthSubmit,
   onAuthSignOut,
   onResendSignupMail,
@@ -2833,6 +2925,10 @@ function SettingsModal({
   supabaseConfigError: string | null,
   hasCloudSyncIssue: boolean,
   cycleSyncError: string | null,
+  authPhone: string,
+  authOtp: string,
+  smsCooldown: number,
+  showEmailFallback: boolean,
   authMode: 'login' | 'signup',
   authEmail: string,
   authPassword: string,
@@ -2843,9 +2939,14 @@ function SettingsModal({
   acceptedBestieCount: number,
   bestieLoading: boolean,
   bestieMessage: string | null,
+  onAuthPhoneChange: (value: string) => void,
+  onAuthOtpChange: (value: string) => void,
+  onShowEmailFallbackChange: (value: boolean) => void,
   onAuthModeChange: (mode: 'login' | 'signup') => void,
   onAuthEmailChange: (value: string) => void,
   onAuthPasswordChange: (value: string) => void,
+  onSendPhoneOtp: () => void,
+  onVerifyPhoneOtp: () => void,
   onAuthSubmit: () => void,
   onAuthSignOut: () => void,
   onResendSignupMail: () => void,
@@ -3049,55 +3150,119 @@ function SettingsModal({
 
             {!supabaseUserId && !supabaseConfigError && (
               <>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onAuthModeChange('login')}
-                    className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
-                  >
-                    登录
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAuthModeChange('signup')}
-                    className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-gray-100 text-gray-600')}
-                  >
-                    注册
-                  </button>
+                <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium text-gray-900">手机号验证码登录</p>
+                      <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+                        内测短信额度有限，请确认号码后再获取验证码。
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-white px-2 py-1 text-[10px] text-[#6d8f60] border border-[#87A878]/20 whitespace-nowrap">
+                      推荐
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={authPhone}
+                      onChange={(e) => onAuthPhoneChange(e.target.value)}
+                      placeholder="手机号，例如 13800138000"
+                      className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={onSendPhoneOtp}
+                      disabled={authLoading || smsCooldown > 0}
+                      className="text-xs px-3 py-2 rounded-lg bg-white border border-[#87A878]/30 text-[#6d8f60] hover:bg-[#eef4ea] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {smsCooldown > 0 ? `${smsCooldown}s` : '获取验证码'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={authOtp}
+                      onChange={(e) => onAuthOtpChange(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      placeholder="输入短信验证码"
+                      className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={onVerifyPhoneOtp}
+                      disabled={authLoading}
+                      className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      登录 / 注册
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="email"
-                    value={authEmail}
-                    onChange={(e) => onAuthEmailChange(e.target.value)}
-                    placeholder="邮箱"
-                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                  />
-                  <input
-                    type="password"
-                    value={authPassword}
-                    onChange={(e) => onAuthPasswordChange(e.target.value)}
-                    placeholder="密码（至少 6 位）"
-                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                  />
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onShowEmailFallbackChange(!showEmailFallback)}
+                  className="text-xs text-gray-500 underline underline-offset-2"
+                >
+                  {showEmailFallback ? '收起邮箱密码兜底' : '收不到短信？使用邮箱密码兜底'}
+                </button>
 
-                <div className="flex gap-2">
-                  <button
-                    onClick={onAuthSubmit}
-                    disabled={authLoading}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
-                  >
-                    {authMode === 'signup' ? '注册' : '登录'}
-                  </button>
-                  <button
-                    onClick={onResendSignupMail}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200"
-                  >
-                    重发确认邮件
-                  </button>
-                </div>
+                {showEmailFallback && (
+                  <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3 space-y-3">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onAuthModeChange('login')}
+                        className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
+                      >
+                        登录
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAuthModeChange('signup')}
+                        className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
+                      >
+                        注册
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="email"
+                        value={authEmail}
+                        onChange={(e) => onAuthEmailChange(e.target.value)}
+                        placeholder="邮箱"
+                        className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      />
+                      <input
+                        type="password"
+                        value={authPassword}
+                        onChange={(e) => onAuthPasswordChange(e.target.value)}
+                        placeholder="密码（至少 6 位）"
+                        className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={onAuthSubmit}
+                        disabled={authLoading}
+                        className="text-xs px-3 py-1.5 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60"
+                      >
+                        {authMode === 'signup' ? '注册' : '登录'}
+                      </button>
+                      <button
+                        onClick={onResendSignupMail}
+                        className="text-xs px-3 py-1.5 rounded-lg bg-white text-gray-700 hover:bg-gray-100"
+                      >
+                        重发确认邮件
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
