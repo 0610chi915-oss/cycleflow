@@ -2,13 +2,23 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import DypnsapiClient, { SendSmsVerifyCodeRequest } from '@alicloud/dypnsapi20170525';
+import DypnsapiClientModule, { SendSmsVerifyCodeRequest } from '@alicloud/dypnsapi20170525';
 import { Config as OpenApiConfig } from '@alicloud/openapi-client';
 import { Webhook } from 'standardwebhooks';
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === 'production';
+
+type AliyunSmsClient = {
+  sendSmsVerifyCode(request: SendSmsVerifyCodeRequest): Promise<{
+    body?: { code?: string; message?: string };
+  }>;
+};
+
+const DypnsapiClient = (DypnsapiClientModule as unknown as {
+  default: new (config: OpenApiConfig) => AliyunSmsClient;
+}).default;
 
 function createAliyunSmsClient() {
   const accessKeyId = process.env.ALIYUN_ACCESS_KEY_ID?.trim();
