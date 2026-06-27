@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import DysmsapiClient, { SendSmsRequest } from '@alicloud/dysmsapi20170525';
+import DypnsapiClient, { SendSmsVerifyCodeRequest } from '@alicloud/dypnsapi20170525';
 import { Config as OpenApiConfig } from '@alicloud/openapi-client';
 import { Webhook } from 'standardwebhooks';
 
@@ -17,10 +17,10 @@ function createAliyunSmsClient() {
     throw new Error('Aliyun SMS credentials are not configured');
   }
 
-  return new DysmsapiClient(new OpenApiConfig({
+  return new DypnsapiClient(new OpenApiConfig({
     accessKeyId,
     accessKeySecret,
-    endpoint: process.env.ALIYUN_SMS_ENDPOINT?.trim() || 'dysmsapi.aliyuncs.com',
+    endpoint: process.env.ALIYUN_SMS_ENDPOINT?.trim() || 'dypnsapi.aliyuncs.com',
   }));
 }
 
@@ -77,13 +77,20 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
 
   try {
     const client = createAliyunSmsClient();
-    const request = new SendSmsRequest({
-      phoneNumbers: phone.replace(/^\+86/, ''),
+    const request = new SendSmsVerifyCodeRequest({
+      phoneNumber: phone.replace(/^\+86/, '86').replace(/^\+/, ''),
+      countryCode: '86',
       signName,
       templateCode,
       templateParam: JSON.stringify({ code: otp }),
+      codeLength: otp.length,
+      codeType: 1,
+      duplicatePolicy: 1,
+      interval: 60,
+      validTime: 600,
+      returnVerifyCode: false,
     });
-    const response = await client.sendSms(request);
+    const response = await client.sendSmsVerifyCode(request);
     const code = response.body?.code;
     if (code && code !== 'OK') {
       console.error('[sms-hook] Aliyun SMS failed', response.body);
