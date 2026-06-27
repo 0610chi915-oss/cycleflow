@@ -106,6 +106,10 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
 
 app.use(express.json());
 
+app.get('/healthz', (_req, res) => {
+  res.json({ ok: true });
+});
+
 // ── PMS Bestie Chat ──────────────────────────────────────────────────────────
 
 type BestieType = 'faze' | 'trehole' | 'bailang';
@@ -210,4 +214,4 @@ if (isProduction) {
 }
 
 const PORT = Number(process.env.PORT || 3001);
-app.listen(PORT, () => console.log(`CycleFlow server → http://localhost:${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`CycleFlow server → http://0.0.0.0:${PORT}`));
