@@ -4,6 +4,7 @@ import type { BestieInboxNotification, BestieNotificationType, BestieRelationshi
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const APP_URL = import.meta.env.VITE_APP_URL as string | undefined;
+const DEFAULT_APP_URL = 'https://cycleflow-tqgn.onrender.com';
 
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -30,7 +31,9 @@ function isEmailPasswordUser(user: User | null | undefined) {
 }
 
 function getAuthRedirectUrl() {
-  return APP_URL || window.location.origin;
+  if (APP_URL) return APP_URL;
+  if (['localhost', '127.0.0.1'].includes(window.location.hostname)) return DEFAULT_APP_URL;
+  return window.location.origin;
 }
 
 export async function getCurrentUserId(): Promise<string | null> {
