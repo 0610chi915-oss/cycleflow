@@ -41,6 +41,7 @@ function verifySupabaseSmsHook(req: express.Request) {
   if (!hookSecret) {
     throw new Error('SMS hook secret is not configured');
   }
+  const webhookSecret = hookSecret.replace('v1,whsec_', '');
 
   const payload = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
   const headers = Object.fromEntries(
@@ -49,7 +50,7 @@ function verifySupabaseSmsHook(req: express.Request) {
       Array.isArray(value) ? value.join(',') : value || '',
     ])
   );
-  return new Webhook(hookSecret).verify(payload, headers);
+  return new Webhook(webhookSecret).verify(payload, headers);
 }
 
 // Supabase Auth Send SMS Hook -> Aliyun SMS.
