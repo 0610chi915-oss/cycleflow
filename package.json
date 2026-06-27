@@ -7,7 +7,7 @@
     "dev": "vite --port=5173 --host=0.0.0.0",
     "server": "tsx server.ts",
     "dev:all": "concurrently \"npm run server\" \"npm run dev\"",
-    "start": "npm run serve",
+    "start": "npm run build && npm run serve",
     "serve": "NODE_ENV=production tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
