@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CycleFlow Product Pitch Deck</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ===========================================
+       CSS CUSTOM PROPERTIES (THEME)
+       =========================================== */
+    :root {
+      --stage-bg: #dfe8d5;
+      --slide-bg: #f7f8f2;
+      --sage-900: #223428;
+      --sage-700: #486446;
+      --sage-500: #87a878;
+      --sage-300: #c9d8bd;
+      --rose-500: #d97790;
+      --rose-200: #f3cbd3;
+      --ink: #1f2923;
+      --muted: #637065;
+      --paper: #fffdf7;
+      --lilac: #8a75b8;
+      --gold: #d6a84f;
+      --font-display: "Noto Serif SC", serif;
+      --font-body: "Noto Sans SC", sans-serif;
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --duration-normal: 0.7s;
+    }
+
+    /* ===========================================
+       BASE STYLES
+       =========================================== */
+    * {
+      box-sizing: border-box;
+    }
+
+    /* ===========================================
+       FIXED 16:9 STAGE: MANDATORY BASE STYLES
+       Include this ENTIRE file in every presentation.
+       Slides are authored at 1920x1080 and scaled as a whole.
+       =========================================== */
+
+    /* 1. Lock the browser viewport */
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--stage-bg, #000);
+    }
+
+    /* 2. Full-window deck viewport */
+    .deck-viewport {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background: var(--stage-bg, #000);
+    }
+
+    /* 3. Fixed 16:9 design canvas.
+       JavaScript sets transform: translate(...) scale(...). */
+    .deck-stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        transform-origin: 0 0;
+        background: var(--slide-bg, #fff);
+    }
+
+    /* 4. Slides stack inside the fixed stage.
+       Content must be laid out at 1920x1080, not reflowed per device. */
+    .slide {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        display: block;
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+        background: var(--slide-bg, #fff);
+    }
+
+    .slide.active,
+    .slide.visible {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+        z-index: 1;
+    }
+
+    /* 5. Keep media inside authored slide bounds */
+    img,
+    video,
+    canvas,
+    svg {
+        max-width: 100%;
+        max-height: 100%;
+    }
+
+    /* 6. Presentation chrome stays outside the slide design system */
+    .deck-controls {
+        position: fixed;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        z-index: 1000;
+    }
+
+    /* 7. Print one fixed-size slide per page */
+    @media print {
+        html,
+        body {
+            width: 1920px;
+            height: auto;
+            overflow: visible;
+            background: #fff;
+        }
+
+        .deck-viewport {
+            position: static;
+            overflow: visible;
+            background: #fff;
+        }
+
+        .deck-stage {
+            position: static;
+            width: auto;
+            height: auto;
+            transform: none !important;
+            background: none;
+        }
+
+        .slide {
+            position: relative;
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            pointer-events: auto !important;
+            width: 1920px;
+            height: 1080px;
+            break-after: page;
+            page-break-after: always;
+        }
+
+        .slide:last-child {
+            break-after: auto;
+            page-break-after: auto;
+        }
+
+        .deck-controls {
+            display: none !important;
+        }
+    }
+
+    /* 8. Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            transition-duration: 0.2s !important;
+        }
+    }
+
+    /* ===========================================
+       PRESENTATION FOUNDATION
+       =========================================== */
+    body {
+      font-family: var(--font-body);
+      color: var(--ink);
+    }
+
+    .slide {
+      padding: 86px 96px 78px;
+      background:
+        linear-gradient(135deg, rgba(255, 253, 247, 0.96), rgba(240, 246, 235, 0.96)),
+        radial-gradient(circle at 88% 12%, rgba(217, 119, 144, 0.2), transparent 25%),
+        radial-gradient(circle at 12% 86%, rgba(135, 168, 120, 0.26), transparent 30%);
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 38px;
+      border: 1px solid rgba(72, 100, 70, 0.2);
+      pointer-events: none;
+    }
+
+    .slide::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(72, 100, 70, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(72, 100, 70, 0.04) 1px, transparent 1px);
+      background-size: 72px 72px;
+      mask-image: radial-gradient(circle at center, transparent 28%, black 100%);
+      pointer-events: none;
+      opacity: 0.45;
+    }
+
+    .slide-content {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--sage-700);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 58px;
+      height: 2px;
+      background: var(--sage-500);
+    }
+
+    h1,
+    h2,
+    h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      color: var(--sage-900);
+      letter-spacing: 0;
+    }
+
+    h1 {
+      font-size: 104px;
+      line-height: 1.1;
+      font-weight: 700;
+      max-width: 980px;
+    }
+
+    h2 {
+      font-size: 82px;
+      line-height: 1.12;
+      font-weight: 700;
+      max-width: 1180px;
+    }
+
+    h3 {
+      font-size: 40px;
+      line-height: 1.18;
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 30px;
+      line-height: 1.55;
+    }
+
+    .lead {
+      max-width: 900px;
+      color: #3f5144;
+      font-size: 34px;
+      line-height: 1.46;
+      font-weight: 500;
+    }
+
+    .small {
+      font-size: 22px;
+      line-height: 1.5;
+      color: #728071;
+    }
+
+    .deck-mark {
+      position: absolute;
+      z-index: 3;
+      left: 96px;
+      bottom: 54px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: var(--sage-700);
+      font-size: 21px;
+      font-weight: 700;
+    }
+
+    .deck-mark span {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 8px solid var(--sage-500);
+      border-top-color: var(--rose-500);
+      display: inline-block;
+    }
+
+    .page-number {
+      position: absolute;
+      z-index: 3;
+      right: 96px;
+      bottom: 54px;
+      color: rgba(72, 100, 70, 0.58);
+      font-size: 21px;
+      font-weight: 700;
+    }
+
+    /* ===========================================
+       VISUAL MOTIFS
+       =========================================== */
+    .cycle-orbit {
+      position: absolute;
+      z-index: 1;
+      right: 110px;
+      top: 112px;
+      width: 560px;
+      height: 560px;
+      border-radius: 50%;
+      background:
+        conic-gradient(from -30deg, var(--rose-500), var(--gold), var(--sage-500), var(--lilac), var(--rose-500));
+      opacity: 0.88;
+      box-shadow: 0 34px 90px rgba(72, 100, 70, 0.22);
+    }
+
+    .cycle-orbit::before {
+      content: "";
+      position: absolute;
+      inset: 42px;
+      border-radius: 50%;
+      background: var(--paper);
+      box-shadow: inset 0 0 0 1px rgba(72, 100, 70, 0.14);
+    }
+
+    .cycle-orbit::after {
+      content: "28";
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--sage-900);
+      font-family: var(--font-display);
+      font-size: 132px;
+      font-weight: 700;
+    }
+
+    .thread-line {
+      position: absolute;
+      z-index: 1;
+      width: 650px;
+      height: 650px;
+      border: 2px solid rgba(135, 168, 120, 0.34);
+      border-radius: 46% 54% 48% 52%;
+      transform: rotate(-18deg);
+    }
+
+    .thread-line.one {
+      right: -130px;
+      bottom: -160px;
+    }
+
+    .thread-line.two {
+      left: -240px;
+      top: -250px;
+      width: 760px;
+      height: 760px;
+      border-color: rgba(217, 119, 144, 0.18);
+      transform: rotate(20deg);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      border-radius: 999px;
+      padding: 0 20px;
+      background: rgba(135, 168, 120, 0.15);
+      color: var(--sage-700);
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .rose-pill {
+      background: rgba(217, 119, 144, 0.16);
+      color: #a84c64;
+    }
+
+    .lilac-pill {
+      background: rgba(138, 117, 184, 0.14);
+      color: #655294;
+    }
+
+    .gold-pill {
+      background: rgba(214, 168, 79, 0.16);
+      color: #8b6825;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 28px;
+    }
+
+    .feature-card,
+    .quote-card,
+    .metric-card {
+      border: 1px solid rgba(72, 100, 70, 0.16);
+      background: rgba(255, 253, 247, 0.78);
+      box-shadow: 0 24px 58px rgba(72, 100, 70, 0.12);
+    }
+
+    .feature-card {
+      min-height: 318px;
+      padding: 36px;
+      border-radius: 26px;
+    }
+
+    .feature-card h3 {
+      margin: 22px 0 16px;
+    }
+
+    .feature-card p {
+      font-size: 26px;
+      color: #526253;
+    }
+
+    .icon-dot {
+      width: 74px;
+      height: 74px;
+      border-radius: 25px;
+      display: grid;
+      place-items: center;
+      font-size: 34px;
+      background: rgba(135, 168, 120, 0.18);
+      color: var(--sage-700);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 0.95fr 1.05fr;
+      gap: 70px;
+      align-items: center;
+      height: 770px;
+    }
+
+    .quote-card {
+      border-radius: 34px;
+      padding: 46px;
+    }
+
+    .quote-card p {
+      color: var(--sage-900);
+      font-family: var(--font-display);
+      font-size: 42px;
+      line-height: 1.45;
+      font-weight: 600;
+    }
+
+    .quote-card .caption {
+      margin-top: 26px;
+      color: #728071;
+      font-family: var(--font-body);
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 22px;
+      margin-top: 64px;
+    }
+
+    .flow-step {
+      position: relative;
+      min-height: 260px;
+      padding: 30px;
+      border-radius: 26px;
+      background: rgba(255, 253, 247, 0.82);
+      border: 1px solid rgba(72, 100, 70, 0.16);
+    }
+
+    .flow-step strong {
+      display: block;
+      margin-bottom: 16px;
+      color: var(--sage-900);
+      font-family: var(--font-display);
+      font-size: 34px;
+      line-height: 1.18;
+    }
+
+    .flow-step p {
+      font-size: 24px;
+      line-height: 1.45;
+    }
+
+    .flow-step .num {
+      position: absolute;
+      right: 24px;
+      bottom: 18px;
+      color: rgba(135, 168, 120, 0.35);
+      font-family: var(--font-display);
+      font-size: 72px;
+      font-weight: 700;
+    }
+
+    .privacy-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 24px;
+      margin-top: 36px;
+      max-width: 1280px;
+    }
+
+    .privacy-item {
+      padding: 24px 30px;
+      border-radius: 28px;
+      background: rgba(255, 253, 247, 0.8);
+      border: 1px solid rgba(72, 100, 70, 0.14);
+    }
+
+    .privacy-item strong {
+      display: block;
+      margin-bottom: 12px;
+      color: var(--sage-900);
+      font-size: 30px;
+    }
+
+    .privacy-item p {
+      font-size: 22px;
+      line-height: 1.4;
+    }
+
+    .metric-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 30px;
+      margin-top: 44px;
+    }
+
+    .metric-card {
+      min-height: 212px;
+      padding: 32px;
+      border-radius: 30px;
+    }
+
+    .metric-card strong {
+      display: block;
+      color: var(--sage-900);
+      font-family: var(--font-display);
+      font-size: 64px;
+      line-height: 1;
+    }
+
+    .metric-card p {
+      margin-top: 18px;
+      font-size: 25px;
+      line-height: 1.42;
+    }
+
+    .slide-7 .metric-card strong {
+      font-size: 46px;
+      line-height: 1.12;
+    }
+
+    .slide-7 .metric-card p {
+      font-size: 23px;
+      line-height: 1.46;
+    }
+
+    .qr-wrap {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      gap: 72px;
+      align-items: center;
+      height: 770px;
+    }
+
+    .qr-frame {
+      width: 560px;
+      height: 720px;
+      border-radius: 42px;
+      padding: 24px;
+      background: #151817;
+      box-shadow: 0 36px 90px rgba(31, 41, 35, 0.26);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .qr-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 28px;
+      display: block;
+    }
+
+    .link-line {
+      margin-top: 40px;
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      padding: 18px 26px;
+      border-radius: 999px;
+      background: rgba(34, 52, 40, 0.92);
+      color: var(--paper);
+      font-size: 25px;
+      font-weight: 700;
+    }
+
+    .link-line span {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--rose-500);
+    }
+
+    /* ===========================================
+       SLIDE-SPECIFIC LAYOUTS
+       =========================================== */
+    .title-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 500px;
+      gap: 58px;
+      align-items: center;
+      height: 100%;
+      padding-bottom: 82px;
+    }
+
+    .title-kicker {
+      margin-bottom: 38px;
+    }
+
+    .title-layout .lead {
+      margin-top: 30px;
+    }
+
+    .date-note {
+      margin-top: 44px;
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .moon-stack {
+      position: relative;
+      width: 500px;
+      height: 590px;
+    }
+
+    .moon-stack .cycle-orbit {
+      position: absolute;
+      inset: 42px 0 auto auto;
+      width: 470px;
+      height: 470px;
+    }
+
+    .mini-note {
+      position: absolute;
+      left: 14px;
+      bottom: 34px;
+      width: 338px;
+      padding: 30px 32px;
+      border-radius: 32px;
+      background: rgba(255, 253, 247, 0.88);
+      border: 1px solid rgba(72, 100, 70, 0.18);
+      box-shadow: 0 26px 70px rgba(72, 100, 70, 0.16);
+    }
+
+    .mini-note strong {
+      display: block;
+      color: var(--sage-900);
+      font-family: var(--font-display);
+      font-size: 34px;
+      line-height: 1.2;
+    }
+
+    .mini-note span {
+      display: block;
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 22px;
+      line-height: 1.45;
+    }
+
+    .slide-2 .lead {
+      margin-top: 28px;
+    }
+
+    .slide-2 .quote-card {
+      margin-top: 64px;
+      max-width: 1180px;
+    }
+
+    .slide-3 .card-grid {
+      margin-top: 62px;
+    }
+
+    .slide-4 .quote-card {
+      background: linear-gradient(135deg, rgba(255, 253, 247, 0.88), rgba(248, 242, 251, 0.92));
+      border-color: rgba(138, 117, 184, 0.2);
+    }
+
+    .slide-4 .feature-card {
+      min-height: 236px;
+    }
+
+    .slide-5 .period-quote {
+      margin-top: 54px;
+      max-width: 1180px;
+      background: linear-gradient(135deg, rgba(255, 253, 247, 0.9), rgba(253, 239, 241, 0.86));
+      border-color: rgba(217, 119, 144, 0.2);
+    }
+
+    .emoji-row {
+      display: flex;
+      gap: 18px;
+      margin-top: 42px;
+    }
+
+    .emoji-chip {
+      min-width: 166px;
+      padding: 22px 24px;
+      border-radius: 26px;
+      text-align: center;
+      background: rgba(255, 253, 247, 0.8);
+      border: 1px solid rgba(217, 119, 144, 0.16);
+      color: #9a5061;
+      font-size: 24px;
+      font-weight: 700;
+    }
+
+    .emoji-chip span {
+      display: block;
+      margin-bottom: 10px;
+      font-size: 38px;
+      line-height: 1;
+    }
+
+    .slide-6 .flow {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .slide-6 .flow-step {
+      min-height: 270px;
+    }
+
+    .slide-7 .lead {
+      margin-top: 30px;
+      max-width: 1080px;
+    }
+
+    .slide-8 {
+      background:
+        linear-gradient(135deg, rgba(247, 248, 242, 0.97), rgba(230, 239, 221, 0.97)),
+        radial-gradient(circle at 70% 50%, rgba(217, 119, 144, 0.18), transparent 30%);
+    }
+
+    /* ===========================================
+       ANIMATIONS
+       =========================================== */
+    .reveal {
+      opacity: 0;
+      transform: translateY(34px);
+      transition:
+        opacity var(--duration-normal) var(--ease-out-expo),
+        transform var(--duration-normal) var(--ease-out-expo);
+    }
+
+    .reveal-left {
+      opacity: 0;
+      transform: translateX(-42px);
+      transition:
+        opacity var(--duration-normal) var(--ease-out-expo),
+        transform var(--duration-normal) var(--ease-out-expo);
+    }
+
+    .reveal-scale {
+      opacity: 0;
+      transform: scale(0.92);
+      transition:
+        opacity var(--duration-normal) var(--ease-out-expo),
+        transform var(--duration-normal) var(--ease-out-expo);
+    }
+
+    .slide.visible .reveal,
+    .slide.visible .reveal-left,
+    .slide.visible .reveal-scale {
+      opacity: 1;
+      transform: translate(0, 0) scale(1);
+    }
+
+    .delay-1 { transition-delay: 0.08s; }
+    .delay-2 { transition-delay: 0.16s; }
+    .delay-3 { transition-delay: 0.24s; }
+    .delay-4 { transition-delay: 0.32s; }
+    .delay-5 { transition-delay: 0.4s; }
+
+    .slide.visible .cycle-orbit {
+      animation: slowSpin 18s linear infinite;
+    }
+
+    @keyframes slowSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* ===========================================
+       CONTROLS AND INLINE EDITING
+       =========================================== */
+    .deck-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(34, 52, 40, 0.82);
+      color: var(--paper);
+      font-family: var(--font-body);
+      font-size: 14px;
+      backdrop-filter: blur(12px);
+    }
+
+    .deck-controls button {
+      border: 0;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--paper);
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .edit-hotzone {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 82px;
+      height: 82px;
+      z-index: 10000;
+      cursor: pointer;
+    }
+
+    .edit-toggle {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      z-index: 10001;
+      width: 46px;
+      height: 46px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--sage-900);
+      color: var(--paper);
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .edit-toggle.show,
+    .edit-toggle.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .editing [data-editable] {
+      outline: 2px dashed rgba(217, 119, 144, 0.62);
+      outline-offset: 4px;
+      cursor: text;
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-viewport">
+    <main class="deck-stage" id="deckStage">
+      <section class="slide slide-1 active visible">
+        <div class="thread-line two"></div>
+        <div class="slide-content title-layout">
+          <div>
+            <div class="eyebrow title-kicker reveal-left" data-editable>CycleFlow</div>
+            <h1 class="reveal delay-1" data-editable>你的身体周期，值得被看见</h1>
+            <p class="lead reveal delay-2" data-editable>CycleFlow 是一个女性视角的生理周期观 x 生活管理 app。我们相信周期不只是被记录的日期，它也会影响情绪、能量、饮食、运动、工作节奏和关系里的被照顾方式。</p>
+            <div class="date-note reveal delay-3">
+              <span class="pill">女性视角</span>
+              <span class="pill rose-pill">主视觉：鼠尾草绿</span>
+              <span class="pill lilac-pill">不说教，有温度</span>
+            </div>
+          </div>
+          <div class="moon-stack reveal-scale delay-2">
+            <div class="cycle-orbit"></div>
+            <div class="mini-note">
+              <strong data-editable>CycleFlow</strong>
+              <span data-editable>把身体节律翻译成日常行动，也把被忽略的感受重新放回生活中心。</span>
+            </div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">01 / 08</div>
+      </section>
+
+      <section class="slide slide-2">
+        <div class="thread-line one"></div>
+        <div class="slide-content">
+          <div class="eyebrow reveal-left" data-editable>Core Product</div>
+          <h2 class="reveal delay-1" data-editable>生理周期观，也是一种生活管理方式</h2>
+          <p class="lead reveal delay-2" data-editable>CycleFlow 从周期阶段出发，帮助用户理解今天的身体状态，并把这种理解落到饮食、补剂、运动、情绪、任务安排和重要行程里。它不是让用户更用力，而是让生活更顺着身体的节奏发生。</p>
+          <div class="quote-card reveal delay-3">
+            <p data-editable>“你的效率、情绪和身体感受，不需要被拆开理解。”</p>
+            <div class="caption" data-editable>CycleFlow 的产品出发点</div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">02 / 08</div>
+      </section>
+
+      <section class="slide slide-3">
+        <div class="slide-content">
+          <div class="eyebrow reveal-left" data-editable>This Iteration</div>
+          <h2 class="reveal delay-1" data-editable>这次，我们打磨出了更接近想象的产品</h2>
+          <div class="card-grid">
+            <div class="feature-card reveal delay-2">
+              <div class="icon-dot">01</div>
+              <h3 data-editable>AI 接住 PMS</h3>
+              <p data-editable>我们接入 AI，希望用户在 PMS 周期里，总会有人可以接住她的情绪，不急着讲道理。</p>
+            </div>
+            <div class="feature-card reveal delay-3">
+              <div class="icon-dot">02</div>
+              <h3 data-editable>经期值得庆祝</h3>
+              <p data-editable>经期到来不只是一个记录动作，而是身体节律完成了一次深长呼吸，值得被温柔确认。</p>
+            </div>
+            <div class="feature-card reveal delay-4">
+              <div class="icon-dot">03</div>
+              <h3 data-editable>真实 Bestie 关怀</h3>
+              <p data-editable>灵感来自 Herstory 社群：我们希望关怀可以从 app 里流向真实关系，让姐妹之间更容易表达照顾。</p>
+            </div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">03 / 08</div>
+      </section>
+
+      <section class="slide slide-4">
+        <div class="slide-content two-col">
+          <div>
+            <div class="eyebrow reveal-left" data-editable>AI Bestie</div>
+            <h2 class="reveal delay-1" data-editable>PMS 时，总会有人在</h2>
+            <p class="lead reveal delay-2" data-editable>AI Bestie 不是医疗建议，也不是效率教练。它是一个 7x24 在线的情绪缓冲层：当用户在 PMS 里烦躁、委屈、疲惫或说不清楚时，先有人听见她。</p>
+          </div>
+          <div>
+            <div class="quote-card reveal-scale delay-2">
+              <p data-editable>“你不用一个人扛，我在这。”</p>
+              <div class="caption" data-editable>AI Bestie 的核心气质：先接住，再陪伴</div>
+            </div>
+            <div class="card-grid" style="grid-template-columns: repeat(3, 1fr); margin-top: 28px;">
+              <div class="feature-card reveal delay-3">
+                <span class="pill lilac-pill">发疯 Bestie</span>
+                <p style="margin-top: 22px;" data-editable>站在用户这边，陪她把气出完。</p>
+              </div>
+              <div class="feature-card reveal delay-4">
+                <span class="pill">树洞 Bestie</span>
+                <p style="margin-top: 22px;" data-editable>认真听，不急着分析问题。</p>
+              </div>
+              <div class="feature-card reveal delay-5">
+                <span class="pill gold-pill">摆烂 Bestie</span>
+                <p style="margin-top: 22px;" data-editable>允许休息，松开“必须振作”。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">04 / 08</div>
+      </section>
+
+      <section class="slide slide-5">
+        <div class="slide-content">
+          <div class="eyebrow reveal-left" data-editable>Period Celebration</div>
+          <h2 class="reveal delay-1" data-editable>经期到来，是值得被庆祝的事实</h2>
+          <p class="lead reveal delay-2" data-editable>经期庆祝和 Bestie 功能的灵感来自 Herstory 社群。我们想把“她来了”从羞耻、麻烦或忍耐里拿出来，重新放回身体自然节律的位置：她来了，说明身体仍在认真运转。</p>
+          <div class="quote-card period-quote reveal delay-3">
+            <p data-editable>“恭喜你！今天你的身体在节律中进行了一次深长呼吸，感谢她温柔而笃定的运转。”</p>
+            <div class="caption" data-editable>经期卡片气质：庆祝节律，轻盈温柔</div>
+          </div>
+          <div class="emoji-row reveal delay-4">
+            <div class="emoji-chip"><span>🩸</span>卫生巾</div>
+            <div class="emoji-chip"><span>🍵</span>红糖水</div>
+            <div class="emoji-chip"><span>🫂</span>拥抱</div>
+            <div class="emoji-chip"><span>🌸</span>小花</div>
+            <div class="emoji-chip"><span>🍫</span>巧克力</div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">05 / 08</div>
+      </section>
+
+      <section class="slide slide-6">
+        <div class="slide-content">
+          <div class="eyebrow reveal-left" data-editable>Bestie Sharing</div>
+          <h2 class="reveal delay-1" data-editable>把节律信号，轻轻递给最懂你的姐妹</h2>
+          <p class="lead reveal delay-2" data-editable>用户可以选择是否把 PMS 或经期状态分享给最多 3 位 Bestie。Bestie 不需要知道所有细节，只需要知道：她此刻可能需要一点关怀。</p>
+          <div class="flow">
+            <div class="flow-step reveal delay-2">
+              <strong data-editable>自主选择</strong>
+              <p data-editable>用户决定是否分享、分享给谁，也可以随时删除 Bestie 关系。</p>
+              <span class="num">1</span>
+            </div>
+            <div class="flow-step reveal delay-3">
+              <strong data-editable>轻量邀请</strong>
+              <p data-editable>通过分享链接或二维码邀请姐妹，用同一个 app 接收关怀信号。</p>
+              <span class="num">2</span>
+            </div>
+            <div class="flow-step reveal delay-4">
+              <strong data-editable>只传状态</strong>
+              <p data-editable>Bestie 只收到 PMS / 经期状态，不看到年龄、体重或症状细节。</p>
+              <span class="num">3</span>
+            </div>
+            <div class="flow-step reveal delay-5">
+              <strong data-editable>一次回应</strong>
+              <p data-editable>Bestie 可以发送一张卡片或一个表情，把“我在”变成可见动作。</p>
+              <span class="num">4</span>
+            </div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">06 / 08</div>
+      </section>
+
+      <section class="slide slide-7">
+        <div class="slide-content">
+          <div class="eyebrow reveal-left" data-editable>Privacy Upgrade</div>
+          <h2 class="reveal delay-1" data-editable>隐私边界，是 Bestie 功能的一部分</h2>
+          <p class="lead reveal delay-2" data-editable>CycleFlow 的分享不是把身体数据暴露给别人，而是把用户主动选择的关怀信号传递出去。我们把“不会分享什么、可以分享什么、系统会记住什么”定义清楚。</p>
+          <div class="metric-row">
+            <div class="metric-card reveal delay-2">
+              <strong data-editable>不会分享</strong>
+              <p data-editable>年龄、体重、特殊状态、症状细节、聊天文本、问卷答案，都不会展示给 Bestie。</p>
+            </div>
+            <div class="metric-card reveal delay-3">
+              <strong data-editable>可以分享</strong>
+              <p data-editable>仅分享用户允许的 PMS / 经期状态，以及 Bestie 的一次性卡片或表情回应。</p>
+            </div>
+            <div class="metric-card reveal delay-4">
+              <strong data-editable>系统记住</strong>
+              <p data-editable>周期设置、阶段记录、Bestie 关系、通知状态和回应记录，用来维持基础体验。</p>
+            </div>
+          </div>
+          <div class="privacy-list reveal delay-5">
+            <div class="privacy-item">
+              <strong data-editable>用户拥有开关</strong>
+              <p data-editable>分享关系可删除，邀请对象有上限，状态分享不默认扩大到社交广场。</p>
+            </div>
+            <div class="privacy-item">
+              <strong data-editable>关怀不是监控</strong>
+              <p data-editable>我们只让 Bestie 知道“她可能需要被照顾”，不让任何人窥探她的身体细节。</p>
+            </div>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">07 / 08</div>
+      </section>
+
+      <section class="slide slide-8">
+        <div class="slide-content qr-wrap">
+          <div class="qr-frame reveal-scale">
+            <img src="assets/cycleflow-beta-group-qr.jpg" alt="CycleFlow 产品内测群二维码">
+          </div>
+          <div>
+            <div class="eyebrow reveal-left" data-editable>Join Us</div>
+            <h2 class="reveal delay-1" data-editable>邀请姐妹一起内测 CycleFlow</h2>
+            <p class="lead reveal delay-2" data-editable>如果你也相信身体周期值得被看见，欢迎扫码加入 CycleFlow 产品内测群，一起体验新版 AI Bestie、经期庆祝和 Bestie 分享功能。</p>
+            <div class="link-line reveal delay-3"><span></span>https://cycleflow-tqgn.onrender.com</div>
+            <p class="small reveal delay-4" style="margin-top: 34px;" data-editable>我们想听到真实使用感受：哪些时刻被接住了，哪些表达还有距离，哪些隐私边界需要说得更清楚。</p>
+          </div>
+        </div>
+        <div class="deck-mark"><span></span>CycleFlow</div>
+        <div class="page-number">08 / 08</div>
+      </section>
+    </main>
+  </div>
+
+  <div class="deck-controls" aria-label="Presentation controls">
+    <button type="button" id="prevBtn" aria-label="Previous slide">‹</button>
+    <span id="slideCounter">1 / 8</span>
+    <button type="button" id="nextBtn" aria-label="Next slide">›</button>
+  </div>
+
+  <div class="edit-hotzone" aria-hidden="true"></div>
+  <button class="edit-toggle" id="editToggle" title="Edit mode (E)" type="button">✎</button>
+
+  <script>
+    /* ===========================================
+       SLIDE PRESENTATION CONTROLLER
+       =========================================== */
+    class SlidePresentation {
+      constructor() {
+        this.slides = Array.from(document.querySelectorAll('.slide'));
+        this.currentSlide = 0;
+        this.stage = document.getElementById('deckStage');
+        this.counter = document.getElementById('slideCounter');
+        this.setupStageScale();
+        this.setupKeyboardNav();
+        this.setupTouchNav();
+        this.setupWheelNav();
+        this.setupButtons();
+        this.showSlide(0);
+      }
+
+      setupStageScale() {
+        const scale = () => {
+          const factor = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+          const x = (window.innerWidth - 1920 * factor) / 2;
+          const remainingY = window.innerHeight - 1080 * factor;
+          const y = Math.max(0, Math.min(remainingY / 2, 28));
+          this.stage.style.transform = `translate(${x}px, ${y}px) scale(${factor})`;
+        };
+        scale();
+        window.addEventListener('resize', scale);
+      }
+
+      setupKeyboardNav() {
+        document.addEventListener('keydown', (event) => {
+          const editable = event.target && event.target.getAttribute && event.target.getAttribute('contenteditable') === 'true';
+          if (editable) return;
+          if (['ArrowRight', 'PageDown', ' '].includes(event.key)) {
+            event.preventDefault();
+            this.next();
+          }
+          if (['ArrowLeft', 'PageUp'].includes(event.key)) {
+            event.preventDefault();
+            this.prev();
+          }
+        });
+      }
+
+      setupTouchNav() {
+        let startX = 0;
+        let startY = 0;
+        document.addEventListener('touchstart', (event) => {
+          startX = event.changedTouches[0].clientX;
+          startY = event.changedTouches[0].clientY;
+        }, { passive: true });
+
+        document.addEventListener('touchend', (event) => {
+          const dx = event.changedTouches[0].clientX - startX;
+          const dy = event.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+            dx < 0 ? this.next() : this.prev();
+          }
+        }, { passive: true });
+      }
+
+      setupWheelNav() {
+        let locked = false;
+        document.addEventListener('wheel', (event) => {
+          if (locked || Math.abs(event.deltaY) < 40) return;
+          locked = true;
+          event.deltaY > 0 ? this.next() : this.prev();
+          setTimeout(() => { locked = false; }, 520);
+        }, { passive: true });
+      }
+
+      setupButtons() {
+        document.getElementById('prevBtn').addEventListener('click', () => this.prev());
+        document.getElementById('nextBtn').addEventListener('click', () => this.next());
+      }
+
+      showSlide(index) {
+        this.currentSlide = Math.max(0, Math.min(index, this.slides.length - 1));
+        this.slides.forEach((slide, slideIndex) => {
+          const isActive = slideIndex === this.currentSlide;
+          slide.classList.toggle('active', isActive);
+          slide.classList.toggle('visible', isActive);
+        });
+        this.counter.textContent = `${this.currentSlide + 1} / ${this.slides.length}`;
+      }
+
+      next() {
+        this.showSlide(this.currentSlide + 1);
+      }
+
+      prev() {
+        this.showSlide(this.currentSlide - 1);
+      }
+    }
+
+    /* ===========================================
+       INLINE EDITING
+       =========================================== */
+    class InlineEditor {
+      constructor() {
+        this.isActive = false;
+        this.storageKey = 'cycleflow-beta-update-deck-edits';
+        this.editables = Array.from(document.querySelectorAll('[data-editable]'));
+        this.load();
+      }
+
+      toggleEditMode() {
+        this.isActive = !this.isActive;
+        document.body.classList.toggle('editing', this.isActive);
+        document.getElementById('editToggle').classList.toggle('active', this.isActive);
+        this.editables.forEach((node) => {
+          node.setAttribute('contenteditable', this.isActive ? 'true' : 'false');
+        });
+        if (!this.isActive) this.save();
+      }
+
+      save() {
+        const payload = this.editables.map((node) => node.innerHTML);
+        localStorage.setItem(this.storageKey, JSON.stringify(payload));
+      }
+
+      load() {
+        try {
+          const payload = JSON.parse(localStorage.getItem(this.storageKey) || 'null');
+          if (!Array.isArray(payload)) return;
+          this.editables.forEach((node, index) => {
+            if (typeof payload[index] === 'string') node.innerHTML = payload[index];
+          });
+        } catch {
+          localStorage.removeItem(this.storageKey);
+        }
+      }
+    }
+
+    const deck = new SlidePresentation();
+    const editor = new InlineEditor();
+    window.deck = deck;
+    window.editor = editor;
+
+    const hotzone = document.querySelector('.edit-hotzone');
+    const editToggle = document.getElementById('editToggle');
+    let hideTimeout = null;
+
+    hotzone.addEventListener('mouseenter', () => {
+      clearTimeout(hideTimeout);
+      editToggle.classList.add('show');
+    });
+
+    hotzone.addEventListener('mouseleave', () => {
+      hideTimeout = setTimeout(() => {
+        if (!editor.isActive) editToggle.classList.remove('show');
+      }, 400);
+    });
+
+    editToggle.addEventListener('mouseenter', () => {
+      clearTimeout(hideTimeout);
+    });
+
+    editToggle.addEventListener('mouseleave', () => {
+      hideTimeout = setTimeout(() => {
+        if (!editor.isActive) editToggle.classList.remove('show');
+      }, 400);
+    });
+
+    editToggle.addEventListener('click', () => editor.toggleEditMode());
+    hotzone.addEventListener('click', () => editor.toggleEditMode());
+
+    document.addEventListener('keydown', (event) => {
+      const editable = event.target && event.target.getAttribute && event.target.getAttribute('contenteditable') === 'true';
+      if ((event.key === 'e' || event.key === 'E') && !editable) {
+        editor.toggleEditMode();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        editor.save();
+      }
+    });
+  </script>
+</body>
+</html>
