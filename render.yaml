@@ -12,6 +12,8 @@ services:
         sync: false
       - key: VITE_SUPABASE_ANON_KEY
         sync: false
+      - key: VITE_APP_URL
+        sync: false
       - key: DEEPSEEK_API_KEY
         sync: false
       - key: SUPABASE_SMS_HOOK_SECRET
@@ -24,3 +26,5 @@ services:
         sync: false
       - key: ALIYUN_SMS_TEMPLATE_CODE
         sync: false
+      - key: ALIYUN_SMS_VALID_MINUTES
+        value: "10"

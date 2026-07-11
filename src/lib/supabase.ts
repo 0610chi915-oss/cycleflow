@@ -13,7 +13,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: false,
       },
     })
   : null;
@@ -30,10 +30,66 @@ function isEmailPasswordUser(user: User | null | undefined) {
   return !isAnonymous;
 }
 
-function getAuthRedirectUrl() {
+function getAppBaseUrl() {
   if (APP_URL) return APP_URL;
   if (['localhost', '127.0.0.1'].includes(window.location.hostname)) return DEFAULT_APP_URL;
   return window.location.origin;
+}
+
+function getAuthRedirectUrl() {
+  return new URL('/auth/callback', getAppBaseUrl()).toString();
+}
+
+function cleanAuthRedirectUrl() {
+  if (typeof window === 'undefined') return;
+  window.history.replaceState({}, document.title, '/');
+}
+
+export async function consumeAuthRedirectFromUrl(): Promise<{
+  didHandle: boolean;
+  session: Session | null;
+  type: string | null;
+}> {
+  if (!supabase || typeof window === 'undefined') {
+    return { didHandle: false, session: null, type: null };
+  }
+
+  const url = new URL(window.location.href);
+  const query = url.searchParams;
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+  const errorMessage =
+    query.get('error_description') ||
+    query.get('error') ||
+    hash.get('error_description') ||
+    hash.get('error');
+
+  if (errorMessage) {
+    cleanAuthRedirectUrl();
+    throw new Error(errorMessage);
+  }
+
+  const type = query.get('type') || hash.get('type');
+  const code = query.get('code');
+  if (code) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    cleanAuthRedirectUrl();
+    if (error) throw error;
+    return { didHandle: true, session: data.session, type };
+  }
+
+  const accessToken = hash.get('access_token');
+  const refreshToken = hash.get('refresh_token');
+  if (accessToken && refreshToken) {
+    const { data, error } = await supabase.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+    });
+    cleanAuthRedirectUrl();
+    if (error) throw error;
+    return { didHandle: true, session: data.session, type };
+  }
+
+  return { didHandle: false, session: null, type: null };
 }
 
 export async function getCurrentUserId(): Promise<string | null> {

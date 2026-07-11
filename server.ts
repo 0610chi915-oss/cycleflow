@@ -12,7 +12,13 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 type AliyunSmsClient = {
   sendSmsVerifyCode(request: SendSmsVerifyCodeRequest): Promise<{
-    body?: { code?: string; message?: string };
+    body?: {
+      code?: string;
+      message?: string;
+      requestId?: string;
+      success?: boolean;
+      model?: { bizId?: string; requestId?: string };
+    };
   }>;
 };
 
@@ -36,14 +42,43 @@ function createAliyunSmsClient() {
 
 function extractSupabaseSmsPayload(body: unknown) {
   const payload = body as {
+    phone?: string,
+    otp?: string,
+    token?: string,
     user?: { phone?: string },
-    sms?: { otp?: string },
+    sms?: { otp?: string, phone?: string },
   };
 
   return {
-    phone: payload.user?.phone?.trim() || '',
-    otp: payload.sms?.otp?.trim() || '',
+    phone: (
+      payload.user?.phone ||
+      payload.sms?.phone ||
+      payload.phone ||
+      ''
+    ).trim(),
+    otp: (
+      payload.sms?.otp ||
+      payload.otp ||
+      payload.token ||
+      ''
+    ).trim(),
   };
+}
+
+function normalizeAliyunMainlandPhone(phone: string) {
+  const compact = phone.replace(/[\s-]/g, '');
+  if (compact.startsWith('+86')) return compact.slice(1);
+  if (compact.startsWith('+')) return compact.slice(1);
+  if (/^1\d{10}$/.test(compact)) return `86${compact}`;
+  return compact;
+}
+
+function createAliyunSmsTemplateParam(otp: string) {
+  const validMinutes = Number(process.env.ALIYUN_SMS_VALID_MINUTES || 10);
+  return JSON.stringify({
+    code: otp,
+    min: Number.isFinite(validMinutes) ? String(validMinutes) : '10',
+  });
 }
 
 function verifySupabaseSmsHook(req: express.Request) {
@@ -51,7 +86,9 @@ function verifySupabaseSmsHook(req: express.Request) {
   if (!hookSecret) {
     throw new Error('SMS hook secret is not configured');
   }
-  const webhookSecret = hookSecret.replace('v1,whsec_', '');
+  const webhookSecret = hookSecret.startsWith('v1,whsec_')
+    ? hookSecret.slice('v1,whsec_'.length)
+    : hookSecret;
 
   const payload = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
   const headers = Object.fromEntries(
@@ -89,11 +126,11 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
   try {
     const client = createAliyunSmsClient();
     const request = new SendSmsVerifyCodeRequest({
-      phoneNumber: phone.replace(/^\+86/, '86').replace(/^\+/, ''),
+      phoneNumber: normalizeAliyunMainlandPhone(phone),
       countryCode: '86',
       signName,
       templateCode,
-      templateParam: JSON.stringify({ code: otp }),
+      templateParam: createAliyunSmsTemplateParam(otp),
       codeLength: otp.length,
       codeType: 1,
       duplicatePolicy: 1,
@@ -102,12 +139,29 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
       returnVerifyCode: false,
     });
     const response = await client.sendSmsVerifyCode(request);
-    const code = response.body?.code;
-    if (code && code !== 'OK') {
-      console.error('[sms-hook] Aliyun SMS failed', response.body);
-      return res.status(502).json({ error: { message: response.body?.message || 'Aliyun SMS request failed' } });
+    const body = response.body;
+    const code = body?.code;
+    const failed = body?.success === false || (code && code !== 'OK');
+    if (failed) {
+      console.error('[sms-hook] Aliyun SMS failed', {
+        code: body?.code,
+        message: body?.message,
+        requestId: body?.requestId || body?.model?.requestId,
+      });
+      return res.status(502).json({
+        error: {
+          message: body?.message || 'Aliyun SMS request failed',
+          code: body?.code,
+          requestId: body?.requestId || body?.model?.requestId,
+        },
+      });
     }
 
+    console.info('[sms-hook] Aliyun SMS sent', {
+      phone: normalizeAliyunMainlandPhone(phone).replace(/(\d{2})\d+(\d{4})$/, '$1***$2'),
+      requestId: body?.requestId || body?.model?.requestId,
+      bizId: body?.model?.bizId,
+    });
     return res.json({});
   } catch (error) {
     console.error('[sms-hook] request failed', error);

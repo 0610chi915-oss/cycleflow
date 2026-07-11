@@ -8,6 +8,7 @@ import { cn } from './lib/utils';
 import {
   isSupabaseConfigured,
   getSupabaseConfigError,
+  consumeAuthRedirectFromUrl,
   getCurrentUserId,
   onSupabaseAuthStateChange,
   signInWithEmail,
@@ -169,6 +170,10 @@ const getAuthErrorMessage = (error: unknown) => {
   if (lower.includes('email not confirmed')) return '登录失败：邮箱未验证，请先完成邮箱确认';
   if (lower.includes('user already registered')) return '注册失败：该邮箱已存在';
   if (lower.includes('password should be at least')) return '注册失败：密码强度不足，请至少 6 位';
+  if (lower.includes('email rate limit exceeded')) return '邮件发送太频繁，请稍后再试';
+  if (lower.includes('sms') && lower.includes('rate')) return '短信发送太频繁，请稍后再试';
+  if (lower.includes('phone provider') || lower.includes('phone signups')) return '手机号登录暂未在 Supabase 启用，请检查 Phone Auth 配置';
+  if (lower.includes('hook')) return '短信发送服务暂时异常，请检查短信 Hook 配置';
   if (lower.includes('network')) return '网络异常，请稍后重试';
   return msg;
 };
@@ -385,13 +390,46 @@ export default function App() {
     };
 
     (async () => {
+      const startedOnAuthCallback =
+        window.location.pathname === '/auth/callback' ||
+        window.location.search.includes('code=') ||
+        window.location.hash.includes('access_token') ||
+        window.location.search.includes('error=') ||
+        window.location.hash.includes('error=');
+
       try {
+        const redirect = await consumeAuthRedirectFromUrl();
+        if (cancelled) return;
+
+        if (redirect.didHandle) {
+          const uid = redirect.session?.user?.id ?? null;
+          setSupabaseUserId(uid);
+          setShowSettings(true);
+
+          if (redirect.type === 'recovery') {
+            setIsPasswordRecovery(true);
+            setAuthMessage('请输入新密码完成重置');
+            return;
+          }
+
+          if (uid) {
+            setAuthMessage('邮箱确认成功，已登录');
+            await hydrateFromCloud(uid);
+          }
+          return;
+        }
+
         const uid = await getCurrentUserId();
         if (cancelled || !uid) return;
         setSupabaseUserId(uid);
         await hydrateFromCloud(uid);
       } catch (err) {
-        if (!cancelled) setCycleSyncError('云端同步失败，已使用本地数据');
+        if (!cancelled && startedOnAuthCallback) {
+          setShowSettings(true);
+          setAuthMessage(`登录回调失败：${getAuthErrorMessage(err)}`);
+        } else if (!cancelled) {
+          setCycleSyncError('云端同步失败，已使用本地数据');
+        }
         console.warn('[supabase] hydrate failed', err);
       }
     })();
@@ -3250,9 +3288,9 @@ function SettingsModal({
                 <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm font-medium text-gray-900">邮箱密码登录</p>
+                      <p className="text-sm font-medium text-gray-900">手机号验证码登录</p>
                       <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
-                        内测期间先使用邮箱账号同步数据，短信登录稍后恢复。
+                        内测短信额度有限，请确认号码后再获取验证码。
                       </p>
                     </div>
                     <span className="rounded-full bg-white px-2 py-1 text-[10px] text-[#6d8f60] border border-[#87A878]/20 whitespace-nowrap">
@@ -3260,68 +3298,127 @@ function SettingsModal({
                     </span>
                   </div>
 
-                  <div className="flex gap-2">
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={authPhone}
+                      onChange={(e) => onAuthPhoneChange(e.target.value)}
+                      placeholder="手机号，例如 13800138000"
+                      className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                    />
                     <button
                       type="button"
-                      onClick={() => onAuthModeChange('login')}
-                      className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
+                      onClick={onSendPhoneOtp}
+                      disabled={authLoading || smsCooldown > 0}
+                      className="text-xs px-3 py-2 rounded-lg bg-white border border-[#87A878]/30 text-[#6d8f60] hover:bg-[#eef4ea] disabled:opacity-60 whitespace-nowrap"
                     >
-                      登录
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAuthModeChange('signup')}
-                      className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
-                    >
-                      注册
+                      {smsCooldown > 0 ? `${smsCooldown}s` : '获取验证码'}
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
                     <input
-                      type="email"
-                      value={authEmail}
-                      onChange={(e) => onAuthEmailChange(e.target.value)}
-                      placeholder="邮箱"
-                      className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      type="text"
+                      inputMode="numeric"
+                      value={authOtp}
+                      onChange={(e) => onAuthOtpChange(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      placeholder="输入短信验证码"
+                      className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
                     />
-                    <input
-                      type="password"
-                      value={authPassword}
-                      onChange={(e) => onAuthPasswordChange(e.target.value)}
-                      placeholder="密码（至少 6 位）"
-                      className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={onAuthSubmit}
+                      onClick={onVerifyPhoneOtp}
                       disabled={authLoading}
                       className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
                     >
-                      {authMode === 'signup' ? '注册' : '登录'}
+                      登录 / 注册
                     </button>
-                    <button
-                      type="button"
-                      onClick={onResendSignupMail}
-                      className="text-xs px-3 py-2 rounded-lg bg-white text-gray-700 hover:bg-gray-100"
-                    >
-                      重发确认邮件
-                    </button>
-                    {authMode === 'login' && (
-                      <button
-                        type="button"
-                        onClick={onSendPasswordReset}
-                        disabled={authLoading}
-                        className="text-xs px-3 py-2 rounded-lg bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-60"
-                      >
-                        忘记密码
-                      </button>
-                    )}
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => onShowEmailFallbackChange(!showEmailFallback)}
+                  className="text-xs text-gray-500 underline underline-offset-2"
+                >
+                  {showEmailFallback ? '收起邮箱密码兜底' : '收不到短信？使用邮箱密码兜底'}
+                </button>
+
+                {showEmailFallback && (
+                  <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-gray-900">邮箱密码登录</p>
+                        <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+                          注册后需要点击确认邮件，确认成功会自动回到 CycleFlow。
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onAuthModeChange('login')}
+                        className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'login' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
+                      >
+                        登录
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAuthModeChange('signup')}
+                        className={cn('text-xs px-2.5 py-1 rounded-full', authMode === 'signup' ? 'bg-[#87A878] text-white' : 'bg-white text-gray-600')}
+                      >
+                        注册
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="email"
+                        value={authEmail}
+                        onChange={(e) => onAuthEmailChange(e.target.value)}
+                        placeholder="邮箱"
+                        className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      />
+                      <input
+                        type="password"
+                        value={authPassword}
+                        onChange={(e) => onAuthPasswordChange(e.target.value)}
+                        placeholder="密码（至少 6 位）"
+                        className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={onAuthSubmit}
+                        disabled={authLoading}
+                        className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {authMode === 'signup' ? '注册' : '登录'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onResendSignupMail}
+                        className="text-xs px-3 py-2 rounded-lg bg-white text-gray-700 hover:bg-gray-100"
+                      >
+                        重发确认邮件
+                      </button>
+                      {authMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={onSendPasswordReset}
+                          disabled={authLoading}
+                          className="text-xs px-3 py-2 rounded-lg bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-60"
+                        >
+                          忘记密码
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
