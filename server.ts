@@ -67,9 +67,10 @@ function extractSupabaseSmsPayload(body: unknown) {
 
 function normalizeAliyunMainlandPhone(phone: string) {
   const compact = phone.replace(/[\s-]/g, '');
-  if (compact.startsWith('+86')) return compact.slice(1);
+  if (compact.startsWith('+86')) return compact.slice(3);
+  if (compact.startsWith('86') && /^861\d{10}$/.test(compact)) return compact.slice(2);
+  if (/^1\d{10}$/.test(compact)) return compact;
   if (compact.startsWith('+')) return compact.slice(1);
-  if (/^1\d{10}$/.test(compact)) return `86${compact}`;
   return compact;
 }
 
