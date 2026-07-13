@@ -67,11 +67,15 @@ function extractSupabaseSmsPayload(body: unknown) {
 
 function normalizeAliyunMainlandPhone(phone: string) {
   const compact = phone.replace(/[\s-]/g, '');
-  if (compact.startsWith('+86')) return compact.slice(3);
-  if (compact.startsWith('86') && /^861\d{10}$/.test(compact)) return compact.slice(2);
-  if (/^1\d{10}$/.test(compact)) return compact;
+  if (compact.startsWith('+86')) return compact.slice(1);
+  if (compact.startsWith('86') && /^861\d{10}$/.test(compact)) return compact;
+  if (/^1\d{10}$/.test(compact)) return `86${compact}`;
   if (compact.startsWith('+')) return compact.slice(1);
   return compact;
+}
+
+function maskPhoneForLog(phone: string) {
+  return phone.replace(/(\d{2})\d+(\d{4})$/, '$1***$2');
 }
 
 function createAliyunSmsTemplateParam(otp: string) {
@@ -126,8 +130,9 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
 
   try {
     const client = createAliyunSmsClient();
+    const normalizedPhone = normalizeAliyunMainlandPhone(phone);
     const request = new SendSmsVerifyCodeRequest({
-      phoneNumber: normalizeAliyunMainlandPhone(phone),
+      phoneNumber: normalizedPhone,
       countryCode: '86',
       signName,
       templateCode,
@@ -145,6 +150,8 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
     const failed = body?.success === false || (code && code !== 'OK');
     if (failed) {
       console.error('[sms-hook] Aliyun SMS failed', {
+        provider: 'dypnsapi.SendSmsVerifyCode',
+        phone: maskPhoneForLog(normalizedPhone),
         code: body?.code,
         message: body?.message,
         requestId: body?.requestId || body?.model?.requestId,
@@ -159,7 +166,8 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
     }
 
     console.info('[sms-hook] Aliyun SMS sent', {
-      phone: normalizeAliyunMainlandPhone(phone).replace(/(\d{2})\d+(\d{4})$/, '$1***$2'),
+      provider: 'dypnsapi.SendSmsVerifyCode',
+      phone: maskPhoneForLog(normalizedPhone),
       requestId: body?.requestId || body?.model?.requestId,
       bizId: body?.model?.bizId,
     });

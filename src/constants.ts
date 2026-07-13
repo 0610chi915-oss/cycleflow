@@ -336,6 +336,14 @@ export const SUPPLEMENT_DATABASE: Record<string, {
     improvements: ['pms', 'mood', 'skin'],
     timing: '早餐后',
   },
+  'ashwagandha': {
+    name: '南非醉茄',
+    benefits: ['压力调节', '睡眠支持', '情绪稳定'],
+    phases: ['Luteal'],
+    conditions: ['all'],
+    improvements: ['sleep', 'mood', 'pms'],
+    timing: '睡前',
+  },
 };
 
 // Special Condition Modifications

@@ -312,10 +312,19 @@ export async function fetchBestieRelationships(userId: string) {
   const { data, error } = await supabase
     .from('bestie_relationships')
     .select('id,user_id,bestie_id,status,created_at')
-    .eq('user_id', userId)
+    .or(`user_id.eq.${userId},bestie_id.eq.${userId}`)
     .order('created_at', { ascending: true });
   if (error) throw error;
   return (data || []) as BestieRelationshipRow[];
+}
+
+export async function acceptBestieInvite(inviterUserId: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const { data, error } = await supabase.rpc('accept_bestie_invite', {
+    inviter_user_id: inviterUserId,
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data[0] as BestieRelationshipRow | undefined : data as BestieRelationshipRow | undefined;
 }
 
 export async function deleteBestieRelationship(relationshipId: string) {

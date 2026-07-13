@@ -25,6 +25,7 @@ import {
   upsertUserProfile,
   insertSurveyResponse,
   fetchBestieRelationships,
+  acceptBestieInvite,
   deleteBestieRelationship,
   insertBestieNotificationForAcceptedBesties,
   fetchBestieResponsesForOwner,
@@ -35,6 +36,8 @@ import {
 const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
 const SURVEY_COOLDOWN_DAYS = 7;
 const BESTIE_RESPONSE_SEEN_STORAGE_KEY = 'bestieResponseSeenIds';
+const BESTIE_INVITE_STORAGE_KEY = 'pendingBestieInviteUserId';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const SURVEY_Q1_OPTIONS = [
   '大姨妈 / Clue / Flo 等专门 app',
@@ -205,6 +208,20 @@ const markBestieResponseSeen = (responseId: string) => {
   localStorage.setItem(BESTIE_RESPONSE_SEEN_STORAGE_KEY, JSON.stringify([...seen]));
 };
 
+const readBestieInviteFromUrl = () => {
+  if (typeof window === 'undefined') return null;
+  const inviterId = new URL(window.location.href).searchParams.get('bestieInvite');
+  return inviterId && UUID_PATTERN.test(inviterId) ? inviterId : null;
+};
+
+const cleanBestieInviteUrl = () => {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('bestieInvite')) return;
+  url.searchParams.delete('bestieInvite');
+  window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+};
+
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -218,6 +235,8 @@ export default function App() {
   const [activeAlert, setActiveAlert] = useState<{title: string, message: string} | null>(null);
   const [periodHistory, setPeriodHistory] = useState<PeriodRecord[]>([]);
   const [periodAlert, setPeriodAlert] = useState<{ interval: number } | null>(null);
+  const [periodSwipeStartX, setPeriodSwipeStartX] = useState<number | null>(null);
+  const [swipedPeriodId, setSwipedPeriodId] = useState<string | null>(null);
   const [interventionState, setInterventionState] = useState<InterventionState | null>(null);
   const [showEventDateModal, setShowEventDateModal] = useState(false);
   const [conflictData, setConflictData] = useState<{ eventDate: string, predictedDate: string, suggestedStart: string } | null>(null);
@@ -299,6 +318,14 @@ export default function App() {
         .forEach((k) => localStorage.removeItem(k));
     } catch {
       // ignore
+    }
+
+    const bestieInviteUserId = readBestieInviteFromUrl();
+    if (bestieInviteUserId) {
+      localStorage.setItem(BESTIE_INVITE_STORAGE_KEY, bestieInviteUserId);
+      cleanBestieInviteUrl();
+      setShowSettings(true);
+      setBestieMessage('检测到 Bestie 邀请。请先登录 / 注册，登录后会自动接受邀请。');
     }
   }, []);
 
@@ -716,6 +743,63 @@ export default function App() {
     if (last) {
       const interval = Math.round((new Date(today).getTime() - new Date(last.date).getTime()) / (1000 * 60 * 60 * 24));
       if (interval < 18 || interval > 40) setPeriodAlert({ interval });
+    }
+  };
+
+  const handleDeletePeriodRecord = (recordId: string) => {
+    const record = periodHistory.find((item) => item.id === recordId);
+    if (!record) return;
+
+    const newHistory = periodHistory.filter((item) => item.id !== recordId);
+    setPeriodHistory(newHistory);
+    localStorage.setItem('periodHistory', JSON.stringify(newHistory));
+    setSwipedPeriodId(null);
+
+    if (!cycleData) return;
+
+    const sortedRemaining = [...newHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const latest = sortedRemaining[0];
+    const previous = sortedRemaining[1];
+    const currentStart = cycleData.currentPeriodStartDate || cycleData.startDate;
+    let updatedCycle: CycleData | null = null;
+
+    if (record.date === currentStart || record.date === cycleData.startDate) {
+      if (latest) {
+        updatedCycle = {
+          ...cycleData,
+          startDate: latest.date,
+          currentPeriodStartDate: latest.date,
+          lastPeriodStartDate: previous?.date || latest.date,
+        };
+      }
+    } else if (record.date === cycleData.lastPeriodStartDate) {
+      updatedCycle = {
+        ...cycleData,
+        lastPeriodStartDate: previous?.date || cycleData.startDate,
+      };
+    }
+
+    if (!updatedCycle) return;
+
+    setCycleData(updatedCycle);
+    localStorage.setItem('cycleData', JSON.stringify(updatedCycle));
+
+    if (isSupabaseConfigured && supabaseUserId) {
+      (async () => {
+        try {
+          await upsertUserCycleState({
+            user_id: supabaseUserId,
+            last_period_start_date: updatedCycle.lastPeriodStartDate || updatedCycle.startDate,
+            cycle_length_days: updatedCycle.cycleLength,
+            current_period_start_date: updatedCycle.currentPeriodStartDate || updatedCycle.startDate,
+          });
+          await upsertUserProfile(toUserProfileRow(supabaseUserId, updatedCycle));
+          setCycleSyncError(null);
+        } catch (err) {
+          setCycleSyncError('删除经期记录后云端同步失败，本地已更新');
+          console.warn('[supabase] delete-period upsert failed', err);
+        }
+      })();
     }
   };
 
@@ -1267,7 +1351,7 @@ export default function App() {
 
   const bestieInviteLink = (() => {
     if (!supabaseUserId || typeof window === 'undefined') return '';
-    const url = new URL(window.location.origin + window.location.pathname);
+    const url = new URL('/', window.location.origin);
     url.searchParams.set('bestieInvite', supabaseUserId);
     return url.toString();
   })();
@@ -1294,6 +1378,50 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!supabaseUserId) return;
+
+    const pendingInviterId = localStorage.getItem(BESTIE_INVITE_STORAGE_KEY);
+    if (!pendingInviterId) return;
+
+    if (!UUID_PATTERN.test(pendingInviterId)) {
+      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
+      setBestieMessage('Bestie 邀请链接格式不正确，请让对方重新复制邀请链接');
+      return;
+    }
+
+    if (pendingInviterId === supabaseUserId) {
+      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
+      setBestieMessage('这是你自己的邀请链接，可以复制后发给朋友');
+      return;
+    }
+
+    let cancelled = false;
+
+    (async () => {
+      setBestieLoading(true);
+      try {
+        await acceptBestieInvite(pendingInviterId);
+        if (cancelled) return;
+        localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
+        setBestieMessage('已接受邀请，你们已经成为 Bestie');
+        await refreshBestieRelationships();
+        await refreshBestieInbox();
+      } catch (error) {
+        if (cancelled) return;
+        setBestieMessage(`接受 Bestie 邀请失败：${getAuthErrorMessage(error)}`);
+        console.warn('[supabase] accept bestie invite failed', error);
+      } finally {
+        if (!cancelled) setBestieLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabaseUserId]);
+
+  useEffect(() => {
     if (!supabaseUserId) {
       setBestieRelationships([]);
       setBestieResponseAlert(null);
@@ -1315,7 +1443,9 @@ export default function App() {
 
   const supabaseConfigError = getSupabaseConfigError();
   const hasCloudSyncIssue = Boolean(cycleSyncError && cycleSyncError !== supabaseConfigError);
-  const acceptedBestieCount = bestieRelationships.filter((relationship) => relationship.status === 'accepted').length;
+  const acceptedBestieCount = bestieRelationships.filter((relationship) => (
+    relationship.user_id === supabaseUserId && relationship.status === 'accepted'
+  )).length;
 
   const SOSInitModal = () => (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
@@ -1742,7 +1872,7 @@ export default function App() {
                   {periodHistory.some(r => r.date === todayStr) ? (
                     <div className="col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#87A878]/12 border border-[#87A878]/25 text-[#4a6e3d] text-sm font-medium">
                       <Check className="w-4 h-4" />
-                      今日经期已记录
+                      今天已标记来月经
                     </div>
                   ) : (
                     <button
@@ -1750,7 +1880,7 @@ export default function App() {
                       className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-[#87A878] text-white text-sm font-medium hover:bg-[#6d8f60] transition-colors"
                     >
                       <Calendar className="w-4 h-4" />
-                      记录经期
+                      今天来月经了
                     </button>
                   )}
 
@@ -2027,24 +2157,58 @@ export default function App() {
                       const isAbnormal = interval !== null && (interval < 18 || interval > 40);
                       const cycleMeta = completedSurveyCycleByDate[record.date];
                       const surveyState = cycleMeta ? surveyStatusByCycle[cycleMeta.cycleId] : null;
+                      const isSwiped = swipedPeriodId === record.id;
                       return (
-                        <div key={record.id} className="p-3 bg-white rounded-xl border border-black/5 shadow-sm">
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-sm text-gray-700">{record.date}</span>
-                            {interval !== null && (
-                              <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
-                                距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
-                              </span>
+                        <div key={record.id} className="relative overflow-hidden rounded-xl">
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePeriodRecord(record.id)}
+                            className="absolute inset-y-0 left-0 w-16 bg-rose-500 text-white text-xs font-medium flex items-center justify-center"
+                          >
+                            删除
+                          </button>
+                          <div
+                            onTouchStart={(event) => setPeriodSwipeStartX(event.touches[0]?.clientX ?? null)}
+                            onTouchEnd={(event) => {
+                              if (periodSwipeStartX === null) return;
+                              const deltaX = (event.changedTouches[0]?.clientX ?? periodSwipeStartX) - periodSwipeStartX;
+                              if (deltaX > 50) setSwipedPeriodId(record.id);
+                              if (deltaX < -30) setSwipedPeriodId(null);
+                              setPeriodSwipeStartX(null);
+                            }}
+                            className={cn(
+                              'relative p-3 bg-white rounded-xl border border-black/5 shadow-sm transition-transform',
+                              isSwiped && 'translate-x-16'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-sm text-gray-700">{record.date}</span>
+                              <div className="flex items-center gap-2">
+                                {interval !== null && (
+                                  <span className={cn("text-xs px-2 py-1 rounded-full", isAbnormal ? "bg-amber-100 text-amber-700" : "bg-gray-100 text-gray-500")}>
+                                    距上次 {interval} 天{isAbnormal ? ' ⚠' : ''}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePeriodRecord(record.id)}
+                                  className="p-1.5 rounded-full bg-gray-100 text-gray-400 hover:bg-rose-50 hover:text-rose-600"
+                                  aria-label="删除经期记录"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            {cycleMeta && surveyState?.status === 'completed' && (
+                              <p className="text-xs text-[#4a6e3d] mt-2 bg-[#87A878]/10 rounded-lg px-2.5 py-1.5 inline-block">
+                                第 {cycleMeta.cycleNumber} 周期问卷已完成
+                              </p>
                             )}
                           </div>
-                          {cycleMeta && surveyState?.status === 'completed' && (
-                            <p className="text-xs text-[#4a6e3d] mt-2 bg-[#87A878]/10 rounded-lg px-2.5 py-1.5 inline-block">
-                              第 {cycleMeta.cycleNumber} 周期问卷已完成
-                            </p>
-                          )}
                         </div>
                       );
                     })}
+                  <p className="text-[11px] text-gray-400 px-1">误触时可右滑某条记录删除。</p>
                 </div>
               </ModuleCard>
             )}
@@ -3071,6 +3235,7 @@ function SettingsModal({
     initialData?.currentPeriodStartDate || initialData?.startDate || formatDate(new Date())
   );
   const [cycleLength, setCycleLength] = useState(initialData?.cycleLength?.toString() || '28');
+  const [cycleLengthTouched, setCycleLengthTouched] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [age, setAge] = useState(initialData?.profile?.age || 28);
   const [ageInputMode, setAgeInputMode] = useState<'slider' | 'birthdate'>('slider');
@@ -3100,6 +3265,19 @@ function SettingsModal({
     setAge(calculatedAge);
   };
 
+  const autoCycleLength = (() => {
+    if (!lastPeriodStartDate || !currentPeriodStartDate) return null;
+    const diff = Math.round(
+      (new Date(currentPeriodStartDate).getTime() - new Date(lastPeriodStartDate).getTime()) / (1000 * 60 * 60 * 24)
+    );
+    return Number.isFinite(diff) && diff > 0 ? diff : null;
+  })();
+
+  useEffect(() => {
+    if (cycleLengthTouched || !autoCycleLength) return;
+    setCycleLength(String(autoCycleLength));
+  }, [autoCycleLength, cycleLengthTouched]);
+
   const completionItems = [
     { done: !!lastPeriodStartDate && !!currentPeriodStartDate },
     { done: !!cycleLength && parseInt(cycleLength) > 0 && parseInt(cycleLength) <= 120 },
@@ -3125,10 +3303,10 @@ function SettingsModal({
     : '';
 
   const validate = (): string | null => {
-    if (!lastPeriodStartDate) return '请填写上一次月经开始日期';
-    if (!currentPeriodStartDate) return '请填写本次月经开始日期';
+    if (!lastPeriodStartDate) return '请填写再上一次经期开始日期';
+    if (!currentPeriodStartDate) return '请填写最近一次已经开始的经期日期';
     if (new Date(currentPeriodStartDate) < new Date(lastPeriodStartDate)) {
-      return '本次月经开始日期不能早于上一次';
+      return '最近一次经期不能早于再上一次经期';
     }
     const cl = parseInt(cycleLength);
     if (!Number.isFinite(cl) || cl <= 0) return '周期长度必须大于 0';
@@ -3473,12 +3651,16 @@ function SettingsModal({
                   ) : (
                     bestieRelationships.map((relationship) => {
                       const isAccepted = relationship.status === 'accepted';
+                      const isOwner = relationship.user_id === supabaseUserId;
+                      const displayUserId = isOwner ? relationship.bestie_id : relationship.user_id;
                       return (
                         <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(relationship.bestie_id)}</p>
+                            <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
                             <p className="text-xs text-gray-500 mt-0.5">
-                              {isAccepted ? '已连接，可以收到你的状态提醒' : '邀请待接受'}
+                              {isOwner
+                                ? isAccepted ? '已连接，可以收到你的状态提醒' : '邀请待接受'
+                                : isAccepted ? '你正在关怀 TA 的 PMS / 经期状态' : '对方邀请待接受'}
                             </p>
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
@@ -3486,7 +3668,7 @@ function SettingsModal({
                               'text-[10px] px-2 py-1 rounded-full',
                               isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
                             )}>
-                              {isAccepted ? 'accepted' : 'pending'}
+                              {isAccepted ? '已连接' : '待接受'}
                             </span>
                             <button
                               type="button"
@@ -3550,8 +3732,12 @@ function SettingsModal({
         {/* Page 1: 基础信息 */}
         {step === 1 && (
           <div className="space-y-5">
+            <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 text-xs text-gray-600 leading-relaxed">
+              如果这个月月经还没来，最近一次请填上个月那次；再上一次请填更早那次。这里不要填写预测日期。
+            </div>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">上一次月经开始日期</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">再上一次经期开始日期</label>
               <input
                 type="date"
                 value={lastPeriodStartDate}
@@ -3559,10 +3745,11 @@ function SettingsModal({
                 onChange={(e) => { setLastPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
+              <p className="text-xs text-gray-400 mt-1">用于和最近一次经期一起估算你的平均周期。</p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">本次月经开始日期</label>
+              <label className="block text-sm font-medium text-gray-700 mb-2">最近一次已经开始的经期日期</label>
               <input
                 type="date"
                 value={currentPeriodStartDate}
@@ -3570,7 +3757,7 @@ function SettingsModal({
                 onChange={(e) => { setCurrentPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
-              <p className="text-xs text-gray-400 mt-1">用于计算本次周期天数与预测下次经期</p>
+              <p className="text-xs text-gray-400 mt-1">用于计算当前周期天数与预测下次经期。</p>
             </div>
 
             <div>
@@ -3580,9 +3767,27 @@ function SettingsModal({
                 min={1}
                 max={120}
                 value={cycleLength}
-                onChange={(e) => { setCycleLength(e.target.value); setValidationError(null); }}
+                onChange={(e) => { setCycleLengthTouched(true); setCycleLength(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <p className="text-xs text-gray-400">
+                  {autoCycleLength ? `按上面两次日期自动计算：${autoCycleLength} 天` : '也可以直接手动填写你常见的周期长度。'}
+                </p>
+                {autoCycleLength && cycleLengthTouched && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCycleLength(String(autoCycleLength));
+                      setCycleLengthTouched(false);
+                      setValidationError(null);
+                    }}
+                    className="text-xs text-[#6d8f60] underline underline-offset-2 whitespace-nowrap"
+                  >
+                    使用自动值
+                  </button>
+                )}
+              </div>
             </div>
 
             {validationError && (
