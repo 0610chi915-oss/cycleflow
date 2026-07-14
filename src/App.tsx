@@ -39,6 +39,8 @@ const BESTIE_RESPONSE_SEEN_STORAGE_KEY = 'bestieResponseSeenIds';
 const BESTIE_INVITE_STORAGE_KEY = 'pendingBestieInviteUserId';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+type AppTab = 'today' | 'care' | 'alerts' | 'mine';
+
 const SURVEY_Q1_OPTIONS = [
   '大姨妈 / Clue / Flo 等专门 app',
   '手机日历',
@@ -224,6 +226,7 @@ const cleanBestieInviteUrl = () => {
 
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [showSettings, setShowSettings] = useState(false);
   
   // Logs
@@ -1335,6 +1338,17 @@ export default function App() {
     }
   };
 
+  const openPMSBestieEntry = () => {
+    setActiveTab('care');
+    setShowPMSPrompt(false);
+    setIsChangingBestie(false);
+    if (pmsSession?.date === todayStr) {
+      setShowPMSChat(true);
+      return;
+    }
+    setShowPMSSelect(true);
+  };
+
   const handleDeleteBestieRelationship = async (relationshipId: string) => {
     setBestieLoading(true);
     setBestieMessage(null);
@@ -1446,6 +1460,17 @@ export default function App() {
   const acceptedBestieCount = bestieRelationships.filter((relationship) => (
     relationship.user_id === supabaseUserId && relationship.status === 'accepted'
   )).length;
+  const sortedPeriodHistory = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const latestPeriodInterval = sortedPeriodHistory.length >= 2
+    ? Math.round((new Date(sortedPeriodHistory[0].date).getTime() - new Date(sortedPeriodHistory[1].date).getTime()) / (1000 * 60 * 60 * 24))
+    : null;
+  const latestPeriodIntervalIsAbnormal = latestPeriodInterval !== null && (latestPeriodInterval < 18 || latestPeriodInterval > 40);
+  const activeTabConfig = {
+    today: { eyebrow: 'Today rhythm', desc: '今天的身体信号、情绪打卡和行动安排集中在这里。' },
+    care: { eyebrow: 'Companion', desc: 'AI PMS Bestie 和真实 Bestie 都在这里。' },
+    alerts: { eyebrow: 'Signals', desc: '经期间隔、痛经分级和重要行程规避。' },
+    mine: { eyebrow: 'Profile', desc: '周期设置、PMS 开关、账号同步和隐私边界。' },
+  }[activeTab];
 
   const SOSInitModal = () => (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6">
@@ -1729,19 +1754,20 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen pb-20 bg-[radial-gradient(circle_at_top,#87A87822,transparent_38%),#fcfcf9]">
+    <div className="min-h-screen pb-28 bg-[radial-gradient(circle_at_top,#87A87822,transparent_38%),#fcfcf9]">
       {/* Header */}
       <header className="px-5 pt-10 pb-5">
         <div className="max-w-md mx-auto">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.22em] text-[#6d8f60] font-semibold">Today rhythm</p>
+              <p className="text-[11px] uppercase tracking-[0.22em] text-[#6d8f60] font-semibold">{activeTabConfig.eyebrow}</p>
               <h1 className="text-3xl font-serif font-medium tracking-tight">CycleFlow</h1>
+              <p className="text-xs text-gray-500 mt-1 max-w-[260px] leading-relaxed">{activeTabConfig.desc}</p>
             </div>
             <button
-              onClick={() => setShowSettings(true)}
+              onClick={() => setActiveTab('mine')}
               className="relative w-10 h-10 rounded-full bg-white/85 border border-black/5 shadow-sm flex items-center justify-center hover:bg-white transition-colors"
-              aria-label="打开设置"
+              aria-label="打开我的"
             >
               <span
                 className={cn(
@@ -1757,7 +1783,7 @@ export default function App() {
             </button>
           </div>
 
-          {cycleData && (() => {
+          {cycleData && activeTab === 'today' && (() => {
             const phaseColors: Record<PhaseKey, string> = {
               Menstrual: '#D97790',
               Follicular: '#87A878',
@@ -1921,34 +1947,7 @@ export default function App() {
             );
           })()}
 
-        {supabaseUserId && (
-          <div className="mt-3 rounded-2xl border border-[#87A878]/20 bg-white px-4 py-3 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-[#87A878]/12 text-[#6d8f60] flex items-center justify-center flex-shrink-0">
-                  <Heart className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900">闺蜜关怀</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    {bestieInbox.length > 0 ? `${bestieInbox.length} 条状态等你回应` : '暂时没有待回应状态'}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setShowBestieCare(true);
-                  refreshBestieInbox();
-                }}
-                className="rounded-full bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] transition-colors"
-              >
-                打开
-              </button>
-            </div>
-          </div>
-        )}
-
-        {bestieResponseAlert && (
+        {(activeTab === 'today' || activeTab === 'care') && bestieResponseAlert && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1978,7 +1977,7 @@ export default function App() {
           </motion.div>
         )}
 
-        {shouldShowSurveyInvite && latestCompletedSurveyCycle && (
+        {activeTab === 'mine' && shouldShowSurveyInvite && latestCompletedSurveyCycle && (
           <div className="mt-3 p-4 bg-white border border-[#87A878]/20 rounded-2xl shadow-sm">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2009,7 +2008,7 @@ export default function App() {
           </div>
         )}
 
-        {interventionState?.active && (
+        {activeTab === 'alerts' && interventionState?.active && (
           <div className="mt-3 rounded-2xl border border-purple-100 bg-purple-50 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs text-purple-800 leading-relaxed">干预模式中：停药后经期通常在 2-3 天内到来，注意休息。</p>
@@ -2029,6 +2028,8 @@ export default function App() {
       <main className="px-5 space-y-6 mt-2 max-w-md mx-auto">
         {cycleData && (
           <>
+            {activeTab === 'today' && (
+              <>
             {/* Module A: Cycle Dieting */}
             <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting" index={0}>
               {interventionState?.active ? (
@@ -2143,13 +2144,207 @@ export default function App() {
                 <TaskPilotDisplay phase={currentPhaseKey} />
               )}
             </ModuleCard>
+              </>
+            )}
+
+            {activeTab === 'care' && (
+              <>
+                <ModuleCard title="PMS Bestie" icon={<Smile className="w-5 h-5" />} subtitle="AI Companion" index={0}>
+                  <div className="rounded-2xl border border-[#87A878]/20 bg-white p-4 shadow-sm">
+                    <p className="text-sm leading-relaxed text-gray-700">
+                      如果今天的情绪波动被识别为 PMS 时刻，这里会承接那次陪伴；你也可以主动来找她坐一会儿。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openPMSBestieEntry}
+                      className="mt-4 w-full rounded-xl bg-[#87A878] px-4 py-3 text-sm font-medium text-white hover:bg-[#6d8f60] transition-colors"
+                    >
+                      {pmsSession?.date === todayStr ? '继续和 PMS Bestie 聊聊' : '选择 PMS Bestie'}
+                    </button>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="真实 Bestie" icon={<Heart className="w-5 h-5" />} subtitle="Bestie Care" index={1}>
+                  <div className="space-y-3">
+                    <div className="rounded-2xl border border-[#87A878]/20 bg-white p-4 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">我的 Bestie</p>
+                          <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                            已连接 {acceptedBestieCount}/3 位。她们只会看到 PMS / 经期状态，不会看到年龄、体重或症状细节。
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSettings(true)}
+                          className="rounded-full bg-[#87A878]/10 px-3 py-1.5 text-xs font-medium text-[#4a6e3d] hover:bg-[#87A878]/15 whitespace-nowrap"
+                        >
+                          管理
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">闺蜜关怀</p>
+                          <p className="text-xs text-gray-500 mt-1">
+                            {supabaseUserId
+                              ? bestieInbox.length > 0 ? `${bestieInbox.length} 条状态等你回应` : '暂时没有待回应状态'
+                              : '登录后可以回应朋友分享的状态'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!supabaseUserId) {
+                              setActiveTab('mine');
+                              setShowSettings(true);
+                              return;
+                            }
+                            setShowBestieCare(true);
+                            refreshBestieInbox();
+                          }}
+                          className="rounded-full bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] transition-colors"
+                        >
+                          打开
+                        </button>
+                      </div>
+                    </div>
+
+                    {bestieMessage && (
+                      <p className="text-xs text-gray-600 px-1">{bestieMessage}</p>
+                    )}
+                  </div>
+                </ModuleCard>
+              </>
+            )}
+
+            {activeTab === 'alerts' && (
+              <>
+                <ModuleCard title="经期间隔预警" icon={<Calendar className="w-5 h-5" />} subtitle="Cycle Interval" index={0}>
+                  <div className={cn(
+                    'rounded-2xl border p-4',
+                    latestPeriodIntervalIsAbnormal
+                      ? 'border-amber-100 bg-amber-50'
+                      : 'border-[#87A878]/20 bg-[#f7f9f4]'
+                  )}>
+                    <p className={cn(
+                      'text-sm leading-relaxed',
+                      latestPeriodIntervalIsAbnormal ? 'text-amber-900' : 'text-gray-700'
+                    )}>
+                      {latestPeriodInterval === null
+                        ? '记录两次经期后，CycleFlow 会开始帮你观察间隔变化。'
+                        : latestPeriodIntervalIsAbnormal
+                          ? `最近两次经期间隔为 ${latestPeriodInterval} 天，建议留意压力、作息或身体状态变化。`
+                          : `最近两次经期间隔为 ${latestPeriodInterval} 天，目前节律看起来比较稳定。`}
+                    </p>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="痛经分级" icon={<AlertCircle className="w-5 h-5" />} subtitle="Pain SOS" index={1}>
+                  <div className="rounded-2xl border border-rose-100 bg-rose-50 p-4">
+                    <p className="text-sm text-rose-900 leading-relaxed">
+                      经期不适时，按疼痛程度给出轻量分级建议。不是诊断，只帮你更快判断今天该怎么照顾自己。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowSOSInit(true)}
+                      className="mt-4 w-full rounded-xl bg-rose-600 px-4 py-3 text-sm font-medium text-white hover:bg-rose-700 transition-colors"
+                    >
+                      开始疼痛分级
+                    </button>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="规避重要行程" icon={<Briefcase className="w-5 h-5" />} subtitle="Plan Around Cycle" index={2}>
+                  <div className="rounded-2xl border border-purple-100 bg-purple-50 p-4">
+                    <p className="text-sm text-purple-900 leading-relaxed">
+                      输入重要行程日期，CycleFlow 会检查是否接近预测经期，并给出提前规划提醒。
+                    </p>
+                    {interventionState ? (
+                      <div className="mt-4 rounded-xl bg-white/80 border border-purple-100 px-3 py-3 text-xs text-purple-800 leading-relaxed">
+                        行程：{interventionState.eventDate}；预测经期：{interventionState.predictedPeriodDate}
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setShowEventDateModal(true)}
+                      className="mt-4 w-full rounded-xl bg-[#5A5A40] px-4 py-3 text-sm font-medium text-white hover:bg-[#4d4d35] transition-colors"
+                    >
+                      规划重要行程
+                    </button>
+                  </div>
+                </ModuleCard>
+              </>
+            )}
+
+            {activeTab === 'mine' && (
+              <>
+                <ModuleCard title="个性化设置" icon={<Settings className="w-5 h-5" />} subtitle="Profile" index={0}>
+                  <div className="rounded-2xl border border-[#87A878]/20 bg-white p-4 shadow-sm">
+                    <p className="text-sm text-gray-700 leading-relaxed">
+                      管理经期日期、平均周期、补剂库、运动目标和特殊状态。这里会影响首页的每日建议。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowSettings(true)}
+                      className="mt-4 w-full rounded-xl bg-[#87A878] px-4 py-3 text-sm font-medium text-white hover:bg-[#6d8f60] transition-colors"
+                    >
+                      打开设置
+                    </button>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="PMS 关怀开关" icon={<Smile className="w-5 h-5" />} subtitle="PMS" index={1}>
+                  <div className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium text-gray-900">{profile?.pmsEnabled ? '已开启' : '未开启'}</p>
+                        <p className="text-xs text-gray-500 leading-relaxed mt-1">开启后，首页情绪打卡才会触发 PMS Bestie 轻量提醒。</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSettings(true)}
+                        className="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200 whitespace-nowrap"
+                      >
+                        去调整
+                      </button>
+                    </div>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="问卷反馈" icon={<Cloud className="w-5 h-5" />} subtitle="Feedback" index={2}>
+                  <div className="rounded-2xl border border-black/5 bg-white p-4 shadow-sm">
+                    <p className="text-sm text-gray-700 leading-relaxed">
+                      周期结束后可以填写小问卷，帮助我们判断哪些功能真正有用、哪些地方还很别扭。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openCycleSurvey}
+                      disabled={!latestCompletedSurveyCycle}
+                      className="mt-4 w-full rounded-xl bg-[#5A5A40] px-4 py-3 text-sm font-medium text-white hover:bg-[#4d4d35] transition-colors disabled:bg-gray-100 disabled:text-gray-400"
+                    >
+                      {latestCompletedSurveyCycle ? '填写反馈问卷' : '完成一轮周期后开放'}
+                    </button>
+                  </div>
+                </ModuleCard>
+
+                <ModuleCard title="隐私边界" icon={<Heart className="w-5 h-5" />} subtitle="Privacy" index={3}>
+                  <div className="rounded-2xl border border-[#87A878]/20 bg-[#f7f9f4] p-4">
+                    <p className="text-sm text-gray-700 leading-relaxed">
+                      PMS 聊天不入库；真实 Bestie 只看到 PMS / 经期状态，不看到年龄、体重、症状细节或问卷内容。
+                    </p>
+                  </div>
+                </ModuleCard>
+              </>
+            )}
+
             {/* Module F: Period History */}
-            {periodHistory.length > 0 && (
-              <ModuleCard title="经期记录" icon={<Calendar className="w-5 h-5" />} subtitle="Period History" index={5}>
+            {activeTab === 'alerts' && periodHistory.length > 0 && (
+              <ModuleCard title="经期记录" icon={<Calendar className="w-5 h-5" />} subtitle="Period History" index={3}>
                 <div className="space-y-2">
-                  {[...periodHistory]
-                    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-                    .map((record, idx, arr) => {
+                  {sortedPeriodHistory.map((record, idx, arr) => {
                       const next = arr[idx + 1];
                       const interval = next
                         ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
@@ -2345,10 +2540,7 @@ export default function App() {
         {showPMSPrompt && (
           <PMSBestiePromptModal
             onClose={() => setShowPMSPrompt(false)}
-            onConfirm={() => {
-              setShowPMSPrompt(false);
-              setShowPMSSelect(true);
-            }}
+            onConfirm={openPMSBestieEntry}
           />
         )}
       </AnimatePresence>
@@ -2403,11 +2595,75 @@ export default function App() {
           />
         )}
       </AnimatePresence>
+
+      <BottomNavigation
+        activeTab={activeTab}
+        onChange={setActiveTab}
+        pendingCareCount={bestieInbox.length}
+        hasCloudSyncIssue={hasCloudSyncIssue}
+      />
     </div>
   );
 }
 
 // --- Subcomponents ---
+
+function BottomNavigation({
+  activeTab,
+  onChange,
+  pendingCareCount,
+  hasCloudSyncIssue,
+}: {
+  activeTab: AppTab,
+  onChange: (tab: AppTab) => void,
+  pendingCareCount: number,
+  hasCloudSyncIssue: boolean,
+}) {
+  const tabs: { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number | boolean }[] = [
+    { id: 'today', label: '今日', icon: Calendar },
+    { id: 'care', label: '陪伴', icon: Heart, badge: pendingCareCount },
+    { id: 'alerts', label: '预警', icon: AlertCircle },
+    { id: 'mine', label: '我的', icon: Settings, badge: hasCloudSyncIssue },
+  ];
+
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 bg-[#fcfcf9]/90 backdrop-blur-xl border-t border-black/5">
+      <div className="mx-auto max-w-md rounded-2xl border border-black/5 bg-white/92 shadow-[0_16px_45px_rgba(74,91,63,0.16)] p-1.5 grid grid-cols-4 gap-1">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          const showBadge = typeof tab.badge === 'number' ? tab.badge > 0 : Boolean(tab.badge);
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onChange(tab.id)}
+              className={cn(
+                'relative min-h-[58px] rounded-xl flex flex-col items-center justify-center gap-1 text-xs font-medium transition-colors',
+                isActive
+                  ? 'bg-[#87A878] text-white shadow-sm'
+                  : 'text-gray-500 hover:bg-[#87A878]/8 hover:text-[#4a6e3d]'
+              )}
+            >
+              <Icon className="w-5 h-5" />
+              <span>{tab.label}</span>
+              {showBadge && (
+                <span className={cn(
+                  'absolute right-3 top-2 min-w-2.5 h-2.5 rounded-full',
+                  isActive ? 'bg-white' : 'bg-rose-500'
+                )}>
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="sr-only">{tab.badge} 条待处理</span>
+                  )}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
 
 function ModuleCard({ title, subtitle, icon, children, index = 0 }: { title: string, subtitle: string, icon: React.ReactNode, children: React.ReactNode, index?: number }) {
   return (
@@ -4273,9 +4529,9 @@ function PMSBestiePromptModal({ onClose, onConfirm }: { onClose: () => void; onC
       >
         <div className="text-center mb-5">
           <div className="text-4xl mb-3">🌿</div>
-          <h3 className="text-xl font-serif font-medium mb-2">今天感觉不太好？</h3>
+          <h3 className="text-xl font-serif font-medium mb-2">需要 PMS Bestie 陪你吗？</h3>
           <p className="text-sm text-gray-600 leading-relaxed">
-            我们注意到你可能正在经历 PMS 时期。要不要找个搭子陪你度过这几天？
+            检测到你可能正在经历情绪波动，要不要让 PMS Bestie 陪你待一会儿？
           </p>
         </div>
         <div className="space-y-3">
