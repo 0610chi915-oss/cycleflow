@@ -1,0 +1,20 @@
+name: Keep Render instance warm
+
+# Render's free plan spins the service down after 15 minutes of inactivity;
+# the next request pays a 30-60s cold-start penalty, and if that request is
+# Supabase's Send SMS Hook, it can time out before the instance wakes up
+# (the app then looks "broken" and SMS delivery fails). Pinging /healthz on
+# a tighter interval keeps the instance warm and avoids both symptoms.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /healthz
+        run: curl -fsS --max-time 20 "${APP_URL%/}/healthz"
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://cycleflow-tqgn.onrender.com' }}
