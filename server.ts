@@ -136,8 +136,9 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
   try {
     const client = createAliyunSmsClient();
     const normalizedPhone = normalizeAliyunMainlandPhone(phone);
+    const phoneNumber = normalizedPhone.startsWith('86') ? normalizedPhone.slice(2) : normalizedPhone;
     const request = new SendSmsVerifyCodeRequest({
-      phoneNumber: normalizedPhone,
+      phoneNumber: phoneNumber,
       countryCode: '86',
       signName,
       templateCode,
