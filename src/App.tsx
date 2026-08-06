@@ -224,6 +224,21 @@ const cleanBestieInviteUrl = () => {
   window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 };
 
+// Accepts a full UUID, a full invite link, or any text containing a UUID.
+const parseBestieInviteInput = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (UUID_PATTERN.test(trimmed)) return trimmed;
+  try {
+    const fromParam = new URL(trimmed).searchParams.get('bestieInvite');
+    if (fromParam && UUID_PATTERN.test(fromParam)) return fromParam;
+  } catch {
+    // not a URL, fall through to substring match
+  }
+  const match = trimmed.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i);
+  return match ? match[0] : null;
+};
+
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('today');
@@ -282,6 +297,10 @@ export default function App() {
   const [bestieInboxLoading, setBestieInboxLoading] = useState(false);
   const [bestieInboxMessage, setBestieInboxMessage] = useState<string | null>(null);
   const [showBestieCare, setShowBestieCare] = useState(false);
+  const [pendingBestieInviteId, setPendingBestieInviteId] = useState<string | null>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem(BESTIE_INVITE_STORAGE_KEY) : null)
+  );
+  const [bestieInviteInput, setBestieInviteInput] = useState('');
 
   useEffect(() => {
     // Load data from local storage
@@ -326,6 +345,7 @@ export default function App() {
     const bestieInviteUserId = readBestieInviteFromUrl();
     if (bestieInviteUserId) {
       localStorage.setItem(BESTIE_INVITE_STORAGE_KEY, bestieInviteUserId);
+      setPendingBestieInviteId(bestieInviteUserId);
       cleanBestieInviteUrl();
       setShowSettings(true);
       setBestieMessage('检测到 Bestie 邀请。请先登录 / 注册，登录后会自动接受邀请。');
@@ -1384,6 +1404,45 @@ export default function App() {
     }
   };
 
+  const acceptBestieInviteById = async (inviterId: string): Promise<boolean> => {
+    if (!supabaseUserId) {
+      setBestieMessage('请先登录 / 注册，登录后即可接受邀请');
+      return false;
+    }
+    if (!UUID_PATTERN.test(inviterId)) {
+      setBestieMessage('邀请码格式不正确，请粘贴完整的邀请链接或邀请码');
+      return false;
+    }
+    if (inviterId === supabaseUserId) {
+      setBestieMessage('这是你自己的邀请码，复制后发给朋友吧');
+      return false;
+    }
+    setBestieLoading(true);
+    try {
+      await acceptBestieInvite(inviterId);
+      setBestieMessage('已接受邀请，你们已经成为 Bestie');
+      await refreshBestieRelationships();
+      await refreshBestieInbox();
+      return true;
+    } catch (error) {
+      setBestieMessage(`接受 Bestie 邀请失败：${getAuthErrorMessage(error)}`);
+      console.warn('[supabase] accept bestie invite failed', error);
+      return false;
+    } finally {
+      setBestieLoading(false);
+    }
+  };
+
+  const handleSubmitBestieInviteCode = async () => {
+    const inviterId = parseBestieInviteInput(bestieInviteInput);
+    if (!inviterId) {
+      setBestieMessage('没识别出邀请码，请粘贴完整的邀请链接或邀请码');
+      return;
+    }
+    const ok = await acceptBestieInviteById(inviterId);
+    if (ok) setBestieInviteInput('');
+  };
+
   const dismissBestieResponseAlert = () => {
     if (bestieResponseAlert) {
       markBestieResponseSeen(bestieResponseAlert.id);
@@ -1394,46 +1453,23 @@ export default function App() {
   useEffect(() => {
     if (!supabaseUserId) return;
 
-    const pendingInviterId = localStorage.getItem(BESTIE_INVITE_STORAGE_KEY);
-    if (!pendingInviterId) return;
-
-    if (!UUID_PATTERN.test(pendingInviterId)) {
-      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-      setBestieMessage('Bestie 邀请链接格式不正确，请让对方重新复制邀请链接');
-      return;
-    }
-
-    if (pendingInviterId === supabaseUserId) {
-      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-      setBestieMessage('这是你自己的邀请链接，可以复制后发给朋友');
-      return;
-    }
+    const inviterId = pendingBestieInviteId || localStorage.getItem(BESTIE_INVITE_STORAGE_KEY);
+    if (!inviterId) return;
 
     let cancelled = false;
-
     (async () => {
-      setBestieLoading(true);
-      try {
-        await acceptBestieInvite(pendingInviterId);
-        if (cancelled) return;
-        localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-        setBestieMessage('已接受邀请，你们已经成为 Bestie');
-        await refreshBestieRelationships();
-        await refreshBestieInbox();
-      } catch (error) {
-        if (cancelled) return;
-        setBestieMessage(`接受 Bestie 邀请失败：${getAuthErrorMessage(error)}`);
-        console.warn('[supabase] accept bestie invite failed', error);
-      } finally {
-        if (!cancelled) setBestieLoading(false);
-      }
+      await acceptBestieInviteById(inviterId);
+      if (cancelled) return;
+      // Clear regardless of outcome (message already surfaced) to avoid re-trigger loops.
+      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
+      setPendingBestieInviteId(null);
     })();
 
     return () => {
       cancelled = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supabaseUserId]);
+  }, [supabaseUserId, pendingBestieInviteId]);
 
   useEffect(() => {
     if (!supabaseUserId) {
@@ -2457,6 +2493,9 @@ export default function App() {
             onRefreshBesties={refreshBestieRelationships}
             onDeleteBestie={handleDeleteBestieRelationship}
             onCopyBestieInviteLink={handleCopyBestieInviteLink}
+            bestieInviteInput={bestieInviteInput}
+            onBestieInviteInputChange={setBestieInviteInput}
+            onSubmitBestieInviteCode={handleSubmitBestieInviteCode}
           />
         )}
       </AnimatePresence>
@@ -3441,6 +3480,9 @@ function SettingsModal({
   onRefreshBesties,
   onDeleteBestie,
   onCopyBestieInviteLink,
+  bestieInviteInput,
+  onBestieInviteInputChange,
+  onSubmitBestieInviteCode,
 }: {
   onClose: () => void,
   onSave: (d: CycleData) => void | Promise<void>,
@@ -3483,6 +3525,9 @@ function SettingsModal({
   onRefreshBesties: () => void,
   onDeleteBestie: (relationshipId: string) => void,
   onCopyBestieInviteLink: () => void,
+  bestieInviteInput: string,
+  onBestieInviteInputChange: (value: string) => void,
+  onSubmitBestieInviteCode: () => void,
 }) {
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
     initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
@@ -3974,6 +4019,34 @@ function SettingsModal({
                         复制邀请链接
                       </button>
                     </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
+                  <div className="flex items-center gap-1.5 text-[#4a6e3d]">
+                    <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    <p className="text-xs font-medium">输入邀请码 / 粘贴邀请链接</p>
+                  </div>
+                  <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                    收到 Bestie 的邀请链接或邀请码，粘贴到这里就能连接。
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={bestieInviteInput}
+                      onChange={(e) => onBestieInviteInputChange(e.target.value)}
+                      placeholder="粘贴邀请链接或邀请码"
+                      disabled={bestieLoading}
+                      className="flex-1 min-w-0 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#87A878] disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={onSubmitBestieInviteCode}
+                      disabled={bestieLoading || !bestieInviteInput.trim()}
+                      className="flex-shrink-0 rounded-lg bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] disabled:bg-gray-200 disabled:text-gray-400"
+                    >
+                      连接
+                    </button>
                   </div>
                 </div>
               </>
