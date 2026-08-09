@@ -1458,9 +1458,8 @@ export default function App() {
 
     let cancelled = false;
     (async () => {
-      await acceptBestieInviteById(inviterId);
-      if (cancelled) return;
-      // Clear regardless of outcome (message already surfaced) to avoid re-trigger loops.
+      const accepted = await acceptBestieInviteById(inviterId);
+      if (!accepted || cancelled) return;
       localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
       setPendingBestieInviteId(null);
     })();
