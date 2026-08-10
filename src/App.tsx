@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPredictionMarginDays, formatDate } from './utils';
@@ -1492,9 +1492,8 @@ export default function App() {
 
     let cancelled = false;
     (async () => {
-      await acceptBestieInviteById(inviterId);
-      if (cancelled) return;
-      // Clear regardless of outcome (message already surfaced) to avoid re-trigger loops.
+      const accepted = await acceptBestieInviteById(inviterId);
+      if (!accepted || cancelled) return;
       localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
       setPendingBestieInviteId(null);
     })();
@@ -3472,6 +3471,90 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
   );
 }
 
+function BestieRelationshipSection({
+  id,
+  title,
+  relationships,
+  isExpanded,
+  onToggle,
+  direction,
+  emptyMessage,
+  bestieLoading,
+  onDeleteBestie,
+}: {
+  id: string,
+  title: string,
+  relationships: BestieRelationshipRow[],
+  isExpanded: boolean,
+  onToggle: () => void,
+  direction: 'i-care-for' | 'caring-for-me',
+  emptyMessage: string,
+  bestieLoading: boolean,
+  onDeleteBestie: (relationshipId: string) => void,
+}) {
+  return (
+    <div className="rounded-xl border border-black/5 bg-[#fcfcf9] overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isExpanded}
+        aria-controls={id}
+        className="w-full px-3 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#f7f8f3] transition-colors"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-medium text-gray-900">{title}</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#87A878]/12 text-[#4a6e3d]">
+            {relationships.length} 位
+          </span>
+        </span>
+        <ChevronDown className={cn('w-4 h-4 text-gray-400 transition-transform', isExpanded && 'rotate-180')} />
+      </button>
+
+      {isExpanded && (
+        <div id={id} className="border-t border-black/5 px-3 py-3 space-y-2">
+          {relationships.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
+              {emptyMessage}
+            </p>
+          ) : relationships.map((relationship) => {
+            const isAccepted = relationship.status === 'accepted';
+            const displayUserId = direction === 'i-care-for' ? relationship.user_id : relationship.bestie_id;
+            const relationshipMessage = direction === 'i-care-for'
+              ? isAccepted ? '你可以看到她的 PMS / 经期状态' : '对方的邀请待接受'
+              : isAccepted ? '她可以收到你的 PMS / 经期状态提醒' : '邀请待接受';
+
+            return (
+              <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-white px-3 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{relationshipMessage}</p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className={cn(
+                    'text-[10px] px-2 py-1 rounded-full',
+                    isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
+                  )}>
+                    {isAccepted ? '已连接' : '待接受'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteBestie(relationship.id)}
+                    disabled={bestieLoading}
+                    className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                    aria-label={`删除 ${getBestieDisplayName(displayUserId)} 的 Bestie 关系`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsModal({
   onClose,
   onSave,
@@ -3581,6 +3664,8 @@ function SettingsModal({
   const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
   const [pmsEnabled, setPmsEnabled] = useState<boolean>(initialData?.profile?.pmsEnabled ?? false);
   const [step, setStep] = useState<1 | 2>(1);
+  const [isCaringForExpanded, setIsCaringForExpanded] = useState(true);
+  const [isCaringForMeExpanded, setIsCaringForMeExpanded] = useState(true);
 
   const calculateAgeFromBirthdate = (bd: string) => {
     if (!bd) return 28;
@@ -3633,6 +3718,8 @@ function SettingsModal({
     return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
   })();
   const canInviteBestie = Boolean(supabaseUserId && acceptedBestieCount < 3);
+  const relationshipsICareFor = bestieRelationships.filter((relationship) => relationship.bestie_id === supabaseUserId);
+  const relationshipsCaringForMe = bestieRelationships.filter((relationship) => relationship.user_id === supabaseUserId);
   const bestieInviteQrUrl = bestieInviteLink
     ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=8&data=${encodeURIComponent(bestieInviteLink)}`
     : '';
@@ -3979,46 +4066,28 @@ function SettingsModal({
             ) : (
               <>
                 <div className="space-y-2">
-                  {bestieRelationships.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
-                      还没有添加 Bestie。复制邀请链接或让对方扫二维码，等她接受后就会出现在这里。
-                    </div>
-                  ) : (
-                    bestieRelationships.map((relationship) => {
-                      const isAccepted = relationship.status === 'accepted';
-                      const isOwner = relationship.user_id === supabaseUserId;
-                      const displayUserId = isOwner ? relationship.bestie_id : relationship.user_id;
-                      return (
-                        <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
-                            <p className="text-xs text-gray-500 mt-0.5">
-                              {isOwner
-                                ? isAccepted ? '已连接，可以收到你的状态提醒' : '邀请待接受'
-                                : isAccepted ? '你正在关怀 TA 的 PMS / 经期状态' : '对方邀请待接受'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className={cn(
-                              'text-[10px] px-2 py-1 rounded-full',
-                              isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
-                            )}>
-                              {isAccepted ? '已连接' : '待接受'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteBestie(relationship.id)}
-                              disabled={bestieLoading}
-                              className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                              aria-label="删除 Bestie 关系"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                  <BestieRelationshipSection
+                    id="besties-i-care-for"
+                    title="我在关心她"
+                    relationships={relationshipsICareFor}
+                    isExpanded={isCaringForExpanded}
+                    onToggle={() => setIsCaringForExpanded((expanded) => !expanded)}
+                    direction="i-care-for"
+                    emptyMessage="还没有需要你关心的 Bestie。收到邀请并绑定后，她会出现在这里。"
+                    bestieLoading={bestieLoading}
+                    onDeleteBestie={onDeleteBestie}
+                  />
+                  <BestieRelationshipSection
+                    id="besties-caring-for-me"
+                    title="她在关心我"
+                    relationships={relationshipsCaringForMe}
+                    isExpanded={isCaringForMeExpanded}
+                    onToggle={() => setIsCaringForMeExpanded((expanded) => !expanded)}
+                    direction="caring-for-me"
+                    emptyMessage="还没有正在关心你的 Bestie。你可以通过下方链接或二维码邀请她。"
+                    bestieLoading={bestieLoading}
+                    onDeleteBestie={onDeleteBestie}
+                  />
                 </div>
 
                 <div className={cn('rounded-xl border px-3 py-3', canInviteBestie ? 'border-[#87A878]/20 bg-[#f3f6ef]' : 'border-gray-200 bg-gray-50')}>
