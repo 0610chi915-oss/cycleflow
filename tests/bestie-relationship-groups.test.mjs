@@ -11,7 +11,7 @@ test('Bestie relationships are separated into two default-open disclosure groups
   assert.match(source, /const \[isCaringForMeExpanded, setIsCaringForMeExpanded\] = useState\(true\)/);
   assert.match(source, /const relationshipsICareFor = bestieRelationships\.filter\(\(relationship\) => relationship\.bestie_id === supabaseUserId\)/);
   assert.match(source, /const relationshipsCaringForMe = bestieRelationships\.filter\(\(relationship\) => relationship\.user_id === supabaseUserId\)/);
-  assert.match(source, /title="你在关心她"/);
+  assert.match(source, /title="我在关心她"/);
   assert.match(source, /title="她在关心我"/);
   assert.match(source, /aria-expanded=\{isExpanded\}/);
   assert.match(source, /你可以看到她的 PMS \/ 经期状态/);

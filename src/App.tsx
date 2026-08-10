@@ -4034,7 +4034,7 @@ function SettingsModal({
                 <div className="space-y-2">
                   <BestieRelationshipSection
                     id="besties-i-care-for"
-                    title="你在关心她"
+                    title="我在关心她"
                     relationships={relationshipsICareFor}
                     isExpanded={isCaringForExpanded}
                     onToggle={() => setIsCaringForExpanded((expanded) => !expanded)}
