@@ -99,6 +99,13 @@ export async function getCurrentUserId(): Promise<string | null> {
   return data.user.id;
 }
 
+export async function getCurrentAccessToken(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token ?? null;
+}
+
 export function onSupabaseAuthStateChange(callback: (event: AuthChangeEvent, session: Session | null) => void) {
   if (!supabase) return { data: { subscription: { unsubscribe: () => {} } } };
   return supabase.auth.onAuthStateChange((event, session) => {
@@ -261,6 +268,36 @@ export async function upsertUserCycleState(row: PersistedCycleStateRow) {
       },
       { onConflict: 'user_id' }
     );
+  if (error) throw error;
+}
+
+export async function fetchPeriodRecords(userId: string) {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('period_records')
+    .select('period_start_date')
+    .eq('user_id', userId)
+    .order('period_start_date', { ascending: true });
+  if (error) throw error;
+  return (data || []).map((row: { period_start_date: string }) => row.period_start_date);
+}
+
+export async function upsertPeriodRecords(userId: string, dates: string[]) {
+  if (!supabase || dates.length === 0) return;
+  const { error } = await supabase.from('period_records').upsert(
+    [...new Set(dates)].map((date) => ({ user_id: userId, period_start_date: date })),
+    { onConflict: 'user_id,period_start_date' }
+  );
+  if (error) throw error;
+}
+
+export async function deletePeriodRecord(userId: string, date: string) {
+  if (!supabase) return;
+  const { error } = await supabase
+    .from('period_records')
+    .delete()
+    .eq('user_id', userId)
+    .eq('period_start_date', date);
   if (error) throw error;
 }
 

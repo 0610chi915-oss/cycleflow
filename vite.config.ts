@@ -21,5 +21,17 @@ export default defineConfig(({mode}) => {
         '/api': 'http://localhost:3001',
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom'],
+            supabase: ['@supabase/supabase-js'],
+            motion: ['motion/react'],
+            icons: ['lucide-react'],
+          },
+        },
+      },
+    },
   };
 });

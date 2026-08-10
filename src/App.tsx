@@ -3,13 +3,15 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
-import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
+import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPredictionMarginDays, formatDate } from './utils';
 import { cn } from './lib/utils';
+import { isAbnormalCycleInterval, shouldTriggerPmsBestie } from './cycle-rules';
 import {
   isSupabaseConfigured,
   getSupabaseConfigError,
   consumeAuthRedirectFromUrl,
   getCurrentUserId,
+  getCurrentAccessToken,
   onSupabaseAuthStateChange,
   signInWithEmail,
   signOutFromSupabase,
@@ -21,6 +23,9 @@ import {
   verifyPhoneLoginOtp,
   fetchUserCycleState,
   upsertUserCycleState,
+  fetchPeriodRecords,
+  upsertPeriodRecords,
+  deletePeriodRecord,
   fetchUserProfile,
   upsertUserProfile,
   insertSurveyResponse,
@@ -324,7 +329,24 @@ export default function App() {
     if (storedPeriods) setPeriodHistory(JSON.parse(storedPeriods));
 
     const storedIntervention = localStorage.getItem('interventionState');
-    if (storedIntervention) setInterventionState(JSON.parse(storedIntervention));
+    if (storedIntervention) {
+      try {
+        const parsed = JSON.parse(storedIntervention) as Partial<InterventionState>;
+        if (parsed.eventDate && parsed.predictedPeriodDate && parsed.suggestedStartDate) {
+          setInterventionState({
+            eventDate: parsed.eventDate,
+            predictedPeriodDate: parsed.predictedPeriodDate,
+            suggestedStartDate: parsed.suggestedStartDate,
+            medicationStarted: parsed.medicationStarted ?? false,
+            active: parsed.active ?? false,
+          });
+        } else {
+          localStorage.removeItem('interventionState');
+        }
+      } catch {
+        localStorage.removeItem('interventionState');
+      }
+    }
 
     const storedSurveyStatus = localStorage.getItem(SURVEY_STORAGE_KEY);
     if (storedSurveyStatus) setSurveyStatusByCycle(JSON.parse(storedSurveyStatus));
@@ -367,15 +389,23 @@ export default function App() {
     let cancelled = false;
 
     const hydrateFromCloud = async (uid: string) => {
-      const [remoteCycle, remoteProfile] = await Promise.all([
+      const [remoteCycle, remoteProfile, remotePeriodDates] = await Promise.all([
         fetchUserCycleState(uid),
         fetchUserProfile(uid),
+        fetchPeriodRecords(uid),
       ]);
 
       if (cancelled) return;
 
       const localRaw = localStorage.getItem('cycleData');
       const localCycle: CycleData | null = localRaw ? JSON.parse(localRaw) : cycleData;
+      const localPeriodsRaw = localStorage.getItem('periodHistory');
+      const localPeriods: PeriodRecord[] = localPeriodsRaw ? JSON.parse(localPeriodsRaw) : [];
+      const mergedPeriodDates = [...new Set([...localPeriods.map((item) => item.date), ...remotePeriodDates])].sort();
+      const mergedPeriods = mergedPeriodDates.map((date) => ({ id: `period-${date}`, date }));
+      setPeriodHistory(mergedPeriods);
+      localStorage.setItem('periodHistory', JSON.stringify(mergedPeriods));
+      await upsertPeriodRecords(uid, mergedPeriodDates);
 
       if (!remoteCycle && !remoteProfile && localCycle) {
         try {
@@ -708,11 +738,8 @@ export default function App() {
 
     // 庆祝检测：在更新 startDate 之前，用旧数据判断是否落在预测窗口 ±2 天内
     if (cycleData) {
-      const predicted = new Date(cycleData.startDate);
-      predicted.setDate(predicted.getDate() + cycleData.cycleLength);
-      const diffDays = Math.abs(Math.round(
-        (new Date(today).getTime() - predicted.getTime()) / (1000 * 60 * 60 * 24)
-      ));
+      const predicted = addDays(cycleData.startDate, cycleData.cycleLength);
+      const diffDays = Math.abs(daysBetween(today, predicted));
       if (diffDays <= 2) setShowCelebration(true);
     }
 
@@ -727,6 +754,12 @@ export default function App() {
     const newHistory = [...seededHistory, newRecord];
     setPeriodHistory(newHistory);
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
+    if (supabaseUserId) {
+      void upsertPeriodRecords(supabaseUserId, [today]).catch((error) => {
+        setCycleSyncError('经期记录云端同步失败，本地已记录');
+        console.warn('[supabase] period history upsert failed', error);
+      });
+    }
     notifyAcceptedBesties('period');
 
     if (cycleData) {
@@ -764,8 +797,8 @@ export default function App() {
     }
 
     if (last) {
-      const interval = Math.round((new Date(today).getTime() - new Date(last.date).getTime()) / (1000 * 60 * 60 * 24));
-      if (interval < 18 || interval > 40) setPeriodAlert({ interval });
+      const interval = daysBetween(today, last.date);
+      if (isAbnormalCycleInterval(interval)) setPeriodAlert({ interval });
     }
   };
 
@@ -776,6 +809,12 @@ export default function App() {
     const newHistory = periodHistory.filter((item) => item.id !== recordId);
     setPeriodHistory(newHistory);
     localStorage.setItem('periodHistory', JSON.stringify(newHistory));
+    if (supabaseUserId) {
+      void deletePeriodRecord(supabaseUserId, record.date).catch((error) => {
+        setCycleSyncError('删除经期记录后云端同步失败，本地已更新');
+        console.warn('[supabase] period history delete failed', error);
+      });
+    }
     setSwipedPeriodId(null);
 
     if (!cycleData) return;
@@ -830,30 +869,22 @@ export default function App() {
     if (!cycleData) return;
 
     // 计算预测经期开始日期
-    const lastPeriodDate = new Date(cycleData.startDate);
-    const predictedDate = new Date(lastPeriodDate);
-    predictedDate.setDate(predictedDate.getDate() + cycleData.cycleLength);
-    const predictedDateStr = formatDate(predictedDate);
+    const predictedDateStr = addDays(cycleData.startDate, cycleData.cycleLength);
 
     // 冲突区间：[预测经期 - 7天, 预测经期 + 2天]
-    const conflictStart = new Date(predictedDate);
-    conflictStart.setDate(conflictStart.getDate() - 7);
-    const conflictEnd = new Date(predictedDate);
-    conflictEnd.setDate(conflictEnd.getDate() + 2);
-
-    const eventDate = new Date(eventDateStr);
-    const isConflict = eventDate >= conflictStart && eventDate <= conflictEnd;
+    const conflictStart = addDays(predictedDateStr, -7);
+    const conflictEnd = addDays(predictedDateStr, 2);
+    const isConflict = eventDateStr >= conflictStart && eventDateStr <= conflictEnd;
 
     if (isConflict) {
-      // 建议服药开始日期 = 行程日期 - 4 天
-      const suggestedStart = new Date(eventDate);
-      suggestedStart.setDate(suggestedStart.getDate() - 4);
-      const suggestedStartStr = formatDate(suggestedStart);
+      // Product planning reference only. The UI requires professional confirmation
+      // and explicitly states this is not a prescription or medical recommendation.
+      const suggestedStartStr = addDays(eventDateStr, -4);
 
       setConflictData({
         eventDate: eventDateStr,
         predictedDate: predictedDateStr,
-        suggestedStart: suggestedStartStr
+        suggestedStart: suggestedStartStr,
       });
     }
 
@@ -868,7 +899,7 @@ export default function App() {
       predictedPeriodDate: conflictData.predictedDate,
       suggestedStartDate: conflictData.suggestedStart,
       medicationStarted: false,
-      active: false
+      active: false,
     };
 
     setInterventionState(newState);
@@ -970,10 +1001,13 @@ export default function App() {
   const checkPMSBestieTrigger = (mood: MoodLog['mood']) => {
     if (!cycleData) return;
     const pmsEnabled = cycleData.profile?.pmsEnabled;
-    if (!pmsEnabled) return;
-    if (mood !== 'low' && mood !== 'bad') return;
-    if (currentPhaseKey !== 'Luteal') return;
-    if (cycleDay < cycleData.cycleLength - 7) return;
+    if (!shouldTriggerPmsBestie({
+      enabled: Boolean(pmsEnabled),
+      mood,
+      phase: currentPhaseKey,
+      cycleDay,
+      cycleLength: cycleData.cycleLength,
+    })) return;
 
     const pmsPromptDate = localStorage.getItem('pmsPromptDate');
     if (pmsPromptDate === todayStr) return;
@@ -1332,9 +1366,9 @@ export default function App() {
     } catch (error) {
       const message = getAuthErrorMessage(error);
       const lower = message.toLowerCase();
-      if (lower.includes('duplicate key') || lower.includes('bestie_responses_one_per_notification')) {
+      if (lower.includes('duplicate key') || lower.includes('bestie_responses_one_per_responder')) {
         setBestieInbox((prev) => prev.filter((item) => item.notification_id !== notification.notification_id));
-        setBestieInboxMessage('这条关怀已经被送达啦');
+        setBestieInboxMessage('你已经回应过这条状态啦');
       } else {
         setBestieInboxMessage(`发送失败：${message}`);
       }
@@ -1498,7 +1532,7 @@ export default function App() {
   )).length;
   const sortedPeriodHistory = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   const latestPeriodInterval = sortedPeriodHistory.length >= 2
-    ? Math.round((new Date(sortedPeriodHistory[0].date).getTime() - new Date(sortedPeriodHistory[1].date).getTime()) / (1000 * 60 * 60 * 24))
+    ? daysBetween(sortedPeriodHistory[0].date, sortedPeriodHistory[1].date)
     : null;
   const latestPeriodIntervalIsAbnormal = latestPeriodInterval !== null && (latestPeriodInterval < 18 || latestPeriodInterval > 40);
   const activeTabConfig = {
@@ -1829,14 +1863,14 @@ export default function App() {
             const phaseColor = phaseColors[currentPhaseKey];
             const normalizedDay = ((cycleDay - 1) % cycleData.cycleLength) + 1;
             const progress = Math.min(100, Math.max(4, (normalizedDay / cycleData.cycleLength) * 100));
-            const nextPeriodDate = new Date(cycleData.startDate);
-            nextPeriodDate.setDate(nextPeriodDate.getDate() + cycleData.cycleLength);
+            const nextPeriodDate = addDays(cycleData.startDate, cycleData.cycleLength);
+            const predictionMargin = getPredictionMarginDays(periodHistory.map((record) => record.date));
             const currentMood = moodLogs.find(l => l.date === todayStr)?.mood;
             const checkedSupplementCount = computedSupplements.filter((sup) =>
               supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked
             ).length;
             const todayPrimary = interventionState?.active
-              ? '今天重点：清淡饮食、少咖啡因，给身体一点缓冲。'
+              ? '今天重点：按医生或药师确认的方案执行，并留意身体反应。'
               : currentPhase.task;
             const phaseSteps: PhaseKey[] = ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'];
 
@@ -1917,7 +1951,8 @@ export default function App() {
                   <div className="grid grid-cols-3 gap-2 mt-4">
                     <div className="rounded-2xl bg-white border border-black/5 p-3">
                       <p className="text-[10px] text-gray-400 uppercase tracking-wider">Next</p>
-                      <p className="text-xs font-medium text-gray-800 mt-1">{formatDate(nextPeriodDate)}</p>
+                      <p className="text-xs font-medium text-gray-800 mt-1">{nextPeriodDate}</p>
+                      <p className="text-[10px] text-gray-400 mt-0.5">预测窗口 ±{predictionMargin} 天</p>
                     </div>
                     <div className="rounded-2xl bg-white border border-black/5 p-3">
                       <p className="text-[10px] text-gray-400 uppercase tracking-wider">Mood</p>
@@ -1970,12 +2005,19 @@ export default function App() {
                       <Briefcase className="w-4 h-4" />
                       规划行程
                     </button>
-                  ) : (
+                  ) : interventionState.active ? (
                     <button
                       onClick={handleExitIntervention}
                       className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-purple-50 border border-purple-100 text-purple-700 text-sm font-medium hover:bg-purple-100 transition-colors"
                     >
                       退出干预
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleStartMedication}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-purple-600 text-white text-sm font-medium hover:bg-purple-700 transition-colors"
+                    >
+                      已确认方案，开始记录
                     </button>
                   )}
                 </div>
@@ -2044,15 +2086,19 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'alerts' && interventionState?.active && (
+        {activeTab === 'alerts' && interventionState && (
           <div className="mt-3 rounded-2xl border border-purple-100 bg-purple-50 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
-              <p className="text-xs text-purple-800 leading-relaxed">干预模式中：停药后经期通常在 2-3 天内到来，注意休息。</p>
+              <p className="text-xs text-purple-800 leading-relaxed">
+                {interventionState.active
+                  ? `干预记录中：请只按医生或药师确认的药物、剂量和周期执行。App 提示不是处方。`
+                  : `系统给出的参考开始时间是 ${interventionState.suggestedStartDate}。请在此之前咨询医生或药师并确认实际方案；该日期只是建议，不构成专业推荐。`}
+              </p>
               <button
                 onClick={handleExitIntervention}
                 className="text-xs font-medium text-purple-700 hover:text-purple-900 whitespace-nowrap"
               >
-                退出
+                {interventionState.active ? '退出' : '删除'}
               </button>
             </div>
           </div>
@@ -2071,7 +2117,7 @@ export default function App() {
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900">
-                    服药期间建议清淡饮食，减少高钠食物（腌制品、外卖）和咖啡因摄入。多补充新鲜蔬果，有助于减轻可能出现的轻微恶心感。
+                    干预记录期间优先遵循医生或药师给你的方案。饮食保持日常、规律即可；如有恶心、头痛或其他不适，请及时咨询专业人员。
                   </p>
                 </div>
               ) : (
@@ -2091,21 +2137,9 @@ export default function App() {
             <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack" index={1}>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
-                  <p className="text-sm leading-relaxed text-purple-900 mb-3">服药期间推荐：</p>
-                  <ul className="space-y-2 text-sm text-purple-800">
-                    <li className="flex items-start gap-2">
-                      <span className="text-purple-600">•</span>
-                      <span>维生素 B6（缓解恶心）</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-purple-600">•</span>
-                      <span>镁片（稳定情绪）</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-purple-600">•</span>
-                      <span>维生素 C（抗氧化支持）</span>
-                    </li>
-                  </ul>
+                  <p className="text-sm leading-relaxed text-purple-900">
+                    干预记录期间不提供额外补剂推荐。补剂可能与药物或个人健康状况相互影响，请先向医生或药师确认。
+                  </p>
                 </div>
               ) : computedSupplements.length === 0 ? (
                 <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
@@ -2122,7 +2156,7 @@ export default function App() {
             {/* Module C: Emotional Weather */}
             <ModuleCard title="情绪波动感知" icon={<Smile className="w-5 h-5" />} subtitle="Emotional Weather" index={2}>
               {interventionState?.active ? (
-                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+                <p className="text-sm text-gray-500 italic">干预记录期间暂不生成周期情绪解释；你仍可留意并记录身体与情绪变化。</p>
               ) : (
                 <>
                   <MoodSelector
@@ -2144,7 +2178,7 @@ export default function App() {
             {/* Module D: Adaptive Workout */}
             <ModuleCard title="动态运动策略" icon={<Activity className="w-5 h-5" />} subtitle="Adaptive Workout" index={3}>
               {interventionState?.active ? (
-                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+                <p className="text-sm text-gray-500 italic">干预记录期间请根据身体感受安排活动；如专业人员给出限制，以专业方案为准。</p>
               ) : (
                 <>
                   <WorkoutDisplay phase={currentPhaseKey} />
@@ -2175,7 +2209,7 @@ export default function App() {
             {/* Module E: Task Pilot */}
             <ModuleCard title="任务处理指南" icon={<Briefcase className="w-5 h-5" />} subtitle="The Task Pilot" index={4}>
               {interventionState?.active ? (
-                <p className="text-sm text-gray-400 italic">干预模式下暂不提供此模块建议</p>
+                <p className="text-sm text-gray-500 italic">干预记录期间暂不提供周期任务建议。</p>
               ) : (
                 <TaskPilotDisplay phase={currentPhaseKey} />
               )}
@@ -2383,7 +2417,7 @@ export default function App() {
                   {sortedPeriodHistory.map((record, idx, arr) => {
                       const next = arr[idx + 1];
                       const interval = next
-                        ? Math.round((new Date(record.date).getTime() - new Date(next.date).getTime()) / (1000 * 60 * 60 * 24))
+                        ? daysBetween(record.date, next.date)
                         : null;
                       const isAbnormal = interval !== null && (interval < 18 || interval > 40);
                       const cycleMeta = completedSurveyCycleByDate[record.date];
@@ -4167,7 +4201,7 @@ function SettingsModal({
                     type="date"
                     value={birthdate}
                     onChange={(e) => handleBirthdateChange(e.target.value)}
-                    max={new Date().toISOString().split('T')[0]}
+                    max={formatDate(new Date())}
                     className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
                   />
                   {birthdate && (
@@ -4514,11 +4548,16 @@ function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string
         </div>
         <h3 className="text-xl font-serif font-medium mb-3 text-center">行程与经期时间接近</h3>
         <p className="text-sm text-gray-600 leading-relaxed mb-4">
-          你的经期预计在 <span className="font-medium text-gray-800">{data.predictedDate}</span> 前后，与你的行程时间有些接近。
+          根据当前记录，你的经期可能在 <span className="font-medium text-gray-800">{data.predictedDate}</span> 前后，与你的行程时间有些接近。周期预测存在误差，实际日期可能提前或延后。
         </p>
-        <p className="text-sm text-gray-600 leading-relaxed mb-5">
-          如果你希望推迟经期，可以考虑在 <span className="font-medium text-purple-600">{data.suggestedStart}</span> 开始服用短效避孕药。这是一种常见的经期管理方式。
+        <p className="text-sm text-gray-700 leading-relaxed mb-4">
+          如考虑通过药物调整经期，系统给出的<span className="font-medium text-purple-700">参考开始时间是 {data.suggestedStart}</span>。请在此之前咨询医生或药师，确认是否适合以及实际开始时间。
         </p>
+        <div className="rounded-2xl border border-amber-100 bg-amber-50 p-3 mb-5">
+          <p className="text-sm text-amber-900 leading-relaxed">
+            这不是完整的专家处方，也不构成专业医疗推荐。具体是否适合用药，以及药物、剂量、实际开始和停止时间，必须由医生或药师结合你的病史、用药和个人风险确认；不要只依据 App 提示自行开始或停用激素类药物。
+          </p>
+        </div>
         <div className="flex gap-3 mb-3">
           <button
             onClick={onClose}
@@ -4530,10 +4569,10 @@ function ConflictModal({ data, onClose, onConfirm }: { data: { eventDate: string
             onClick={onConfirm}
             className="flex-1 bg-purple-600 text-white rounded-xl py-3 font-medium hover:bg-purple-700 transition-colors"
           >
-            好的，帮我记录
+            记录参考时间
           </button>
         </div>
-        <p className="text-xs text-gray-400 text-center">建议提前咨询医生或药师确认适合你的方案</p>
+        <p className="text-xs text-gray-400 text-center">该提醒不是诊断，也不能替代专业医疗建议</p>
       </motion.div>
     </motion.div>
   );
@@ -4894,9 +4933,14 @@ function PMSChatModal({
     messages: { role: 'user' | 'assistant'; content: string }[],
     turnCount: number
   ) => {
+    const accessToken = await getCurrentAccessToken();
+    if (!accessToken) throw new Error('请先登录后使用 PMS Bestie');
     const res = await fetch('/api/pms-chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`,
+      },
       body: JSON.stringify({
         bestieType,
         messages,

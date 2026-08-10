@@ -10,6 +10,7 @@
     "start": "npm run build && npm run serve",
     "serve": "NODE_ENV=production tsx server.ts",
     "build": "vite build",
+    "test": "node --import tsx --test src/*.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"

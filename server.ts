@@ -184,7 +184,7 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
   }
 });
 
-app.use(express.json());
+app.use(express.json({ limit: '32kb' }));
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true });
@@ -216,19 +216,75 @@ interface PMSChatRequest {
   turnCount: number;
 }
 
+const PMS_CHAT_RATE_LIMIT = 60;
+const PMS_CHAT_RATE_WINDOW_MS = 60 * 60 * 1000;
+const pmsChatRateByUser = new Map<string, { count: number; resetAt: number }>();
+
+async function authenticateSupabaseUser(req: express.Request): Promise<string | null> {
+  const authHeader = req.header('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)?.trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY)?.trim();
+  if (!token || !supabaseUrl || !anonKey) return null;
+
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: anonKey },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) return null;
+    const user = await response.json() as { id?: string };
+    return user.id || null;
+  } catch {
+    return null;
+  }
+}
+
+function consumePmsChatRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const current = pmsChatRateByUser.get(userId);
+  if (!current || current.resetAt <= now) {
+    pmsChatRateByUser.set(userId, { count: 1, resetAt: now + PMS_CHAT_RATE_WINDOW_MS });
+    return true;
+  }
+  if (current.count >= PMS_CHAT_RATE_LIMIT) return false;
+  current.count += 1;
+  return true;
+}
+
+function isValidPmsChatRequest(body: unknown): body is PMSChatRequest {
+  if (!body || typeof body !== 'object') return false;
+  const input = body as Partial<PMSChatRequest>;
+  if (!['faze', 'trehole', 'bailang'].includes(input.bestieType || '')) return false;
+  if (!Number.isInteger(input.turnCount) || (input.turnCount ?? -1) < 0 || (input.turnCount ?? 31) > 30) return false;
+  if (!Array.isArray(input.messages) || input.messages.length > 60) return false;
+  let totalLength = 0;
+  for (const message of input.messages) {
+    if (!message || !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string') return false;
+    const length = message.content.trim().length;
+    if (length === 0 || length > 2_000) return false;
+    totalLength += length;
+  }
+  return totalLength <= 20_000;
+}
+
 app.post('/api/pms-chat', async (req, res) => {
-  const { bestieType, messages, turnCount } = req.body as PMSChatRequest;
+  const userId = await authenticateSupabaseUser(req);
+  if (!userId) return res.status(401).json({ ok: false, error: '请先登录后使用 PMS Bestie' });
+  if (!consumePmsChatRateLimit(userId)) {
+    return res.status(429).json({ ok: false, error: '请求太频繁，请稍后再试' });
+  }
+  if (!isValidPmsChatRequest(req.body)) {
+    return res.status(400).json({ ok: false, error: 'Invalid PMS chat request' });
+  }
+  const { bestieType, messages, turnCount } = req.body;
 
   const deepseekApiKey = process.env.DEEPSEEK_API_KEY?.trim();
   if (!deepseekApiKey) {
     return res.status(500).json({ ok: false, error: 'DEEPSEEK_API_KEY not configured' });
   }
 
-  if (!Array.isArray(messages)) {
-    return res.status(400).json({ ok: false, error: 'messages must be an array' });
-  }
-
-  let systemPrompt = BESTIE_PROMPTS[bestieType] || BESTIE_PROMPTS.trehole;
+  let systemPrompt = BESTIE_PROMPTS[bestieType];
 
   // If approaching turn limit, append wrap-up note
   if (turnCount >= 27) {
