@@ -51,6 +51,7 @@ end;
 $$;
 
 revoke all on function public.accept_bestie_invite(uuid) from public;
+revoke execute on function public.accept_bestie_invite(uuid) from anon;
 grant execute on function public.accept_bestie_invite(uuid) to authenticated;
 
 comment on function public.accept_bestie_invite(uuid) is

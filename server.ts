@@ -37,6 +37,11 @@ function createAliyunSmsClient() {
     accessKeyId,
     accessKeySecret,
     endpoint: process.env.ALIYUN_SMS_ENDPOINT?.trim() || 'dypnsapi.aliyuncs.com',
+    // Supabase's Send SMS Hook times out quickly; without an explicit ceiling here,
+    // a slow/unreachable Aliyun call hangs past that window and the failure shows up
+    // to the user as a generic "短信发送服务暂时异常" with no useful log.
+    connectTimeout: 3_000,
+    readTimeout: 5_000,
   }));
 }
 
@@ -131,8 +136,9 @@ app.post('/api/auth/sms-hook', express.raw({ type: 'application/json' }), async 
   try {
     const client = createAliyunSmsClient();
     const normalizedPhone = normalizeAliyunMainlandPhone(phone);
+    const phoneNumber = normalizedPhone.startsWith('86') ? normalizedPhone.slice(2) : normalizedPhone;
     const request = new SendSmsVerifyCodeRequest({
-      phoneNumber: normalizedPhone,
+      phoneNumber: phoneNumber,
       countryCode: '86',
       signName,
       templateCode,

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { getCycleDay, getCurrentPhase, getCycleId, formatDate } from './utils';
@@ -224,6 +224,21 @@ const cleanBestieInviteUrl = () => {
   window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 };
 
+// Accepts a full UUID, a full invite link, or any text containing a UUID.
+const parseBestieInviteInput = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (UUID_PATTERN.test(trimmed)) return trimmed;
+  try {
+    const fromParam = new URL(trimmed).searchParams.get('bestieInvite');
+    if (fromParam && UUID_PATTERN.test(fromParam)) return fromParam;
+  } catch {
+    // not a URL, fall through to substring match
+  }
+  const match = trimmed.match(/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i);
+  return match ? match[0] : null;
+};
+
 export default function App() {
   const [cycleData, setCycleData] = useState<CycleData | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('today');
@@ -282,6 +297,10 @@ export default function App() {
   const [bestieInboxLoading, setBestieInboxLoading] = useState(false);
   const [bestieInboxMessage, setBestieInboxMessage] = useState<string | null>(null);
   const [showBestieCare, setShowBestieCare] = useState(false);
+  const [pendingBestieInviteId, setPendingBestieInviteId] = useState<string | null>(
+    () => (typeof window !== 'undefined' ? localStorage.getItem(BESTIE_INVITE_STORAGE_KEY) : null)
+  );
+  const [bestieInviteInput, setBestieInviteInput] = useState('');
 
   useEffect(() => {
     // Load data from local storage
@@ -326,6 +345,7 @@ export default function App() {
     const bestieInviteUserId = readBestieInviteFromUrl();
     if (bestieInviteUserId) {
       localStorage.setItem(BESTIE_INVITE_STORAGE_KEY, bestieInviteUserId);
+      setPendingBestieInviteId(bestieInviteUserId);
       cleanBestieInviteUrl();
       setShowSettings(true);
       setBestieMessage('检测到 Bestie 邀请。请先登录 / 注册，登录后会自动接受邀请。');
@@ -1384,6 +1404,45 @@ export default function App() {
     }
   };
 
+  const acceptBestieInviteById = async (inviterId: string): Promise<boolean> => {
+    if (!supabaseUserId) {
+      setBestieMessage('请先登录 / 注册，登录后即可接受邀请');
+      return false;
+    }
+    if (!UUID_PATTERN.test(inviterId)) {
+      setBestieMessage('邀请码格式不正确，请粘贴完整的邀请链接或邀请码');
+      return false;
+    }
+    if (inviterId === supabaseUserId) {
+      setBestieMessage('这是你自己的邀请码，复制后发给朋友吧');
+      return false;
+    }
+    setBestieLoading(true);
+    try {
+      await acceptBestieInvite(inviterId);
+      setBestieMessage('已接受邀请，你们已经成为 Bestie');
+      await refreshBestieRelationships();
+      await refreshBestieInbox();
+      return true;
+    } catch (error) {
+      setBestieMessage(`接受 Bestie 邀请失败：${getAuthErrorMessage(error)}`);
+      console.warn('[supabase] accept bestie invite failed', error);
+      return false;
+    } finally {
+      setBestieLoading(false);
+    }
+  };
+
+  const handleSubmitBestieInviteCode = async () => {
+    const inviterId = parseBestieInviteInput(bestieInviteInput);
+    if (!inviterId) {
+      setBestieMessage('没识别出邀请码，请粘贴完整的邀请链接或邀请码');
+      return;
+    }
+    const ok = await acceptBestieInviteById(inviterId);
+    if (ok) setBestieInviteInput('');
+  };
+
   const dismissBestieResponseAlert = () => {
     if (bestieResponseAlert) {
       markBestieResponseSeen(bestieResponseAlert.id);
@@ -1394,46 +1453,22 @@ export default function App() {
   useEffect(() => {
     if (!supabaseUserId) return;
 
-    const pendingInviterId = localStorage.getItem(BESTIE_INVITE_STORAGE_KEY);
-    if (!pendingInviterId) return;
-
-    if (!UUID_PATTERN.test(pendingInviterId)) {
-      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-      setBestieMessage('Bestie 邀请链接格式不正确，请让对方重新复制邀请链接');
-      return;
-    }
-
-    if (pendingInviterId === supabaseUserId) {
-      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-      setBestieMessage('这是你自己的邀请链接，可以复制后发给朋友');
-      return;
-    }
+    const inviterId = pendingBestieInviteId || localStorage.getItem(BESTIE_INVITE_STORAGE_KEY);
+    if (!inviterId) return;
 
     let cancelled = false;
-
     (async () => {
-      setBestieLoading(true);
-      try {
-        await acceptBestieInvite(pendingInviterId);
-        if (cancelled) return;
-        localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
-        setBestieMessage('已接受邀请，你们已经成为 Bestie');
-        await refreshBestieRelationships();
-        await refreshBestieInbox();
-      } catch (error) {
-        if (cancelled) return;
-        setBestieMessage(`接受 Bestie 邀请失败：${getAuthErrorMessage(error)}`);
-        console.warn('[supabase] accept bestie invite failed', error);
-      } finally {
-        if (!cancelled) setBestieLoading(false);
-      }
+      const accepted = await acceptBestieInviteById(inviterId);
+      if (!accepted || cancelled) return;
+      localStorage.removeItem(BESTIE_INVITE_STORAGE_KEY);
+      setPendingBestieInviteId(null);
     })();
 
     return () => {
       cancelled = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supabaseUserId]);
+  }, [supabaseUserId, pendingBestieInviteId]);
 
   useEffect(() => {
     if (!supabaseUserId) {
@@ -2457,6 +2492,9 @@ export default function App() {
             onRefreshBesties={refreshBestieRelationships}
             onDeleteBestie={handleDeleteBestieRelationship}
             onCopyBestieInviteLink={handleCopyBestieInviteLink}
+            bestieInviteInput={bestieInviteInput}
+            onBestieInviteInputChange={setBestieInviteInput}
+            onSubmitBestieInviteCode={handleSubmitBestieInviteCode}
           />
         )}
       </AnimatePresence>
@@ -3399,6 +3437,90 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
   );
 }
 
+function BestieRelationshipSection({
+  id,
+  title,
+  relationships,
+  isExpanded,
+  onToggle,
+  direction,
+  emptyMessage,
+  bestieLoading,
+  onDeleteBestie,
+}: {
+  id: string,
+  title: string,
+  relationships: BestieRelationshipRow[],
+  isExpanded: boolean,
+  onToggle: () => void,
+  direction: 'i-care-for' | 'caring-for-me',
+  emptyMessage: string,
+  bestieLoading: boolean,
+  onDeleteBestie: (relationshipId: string) => void,
+}) {
+  return (
+    <div className="rounded-xl border border-black/5 bg-[#fcfcf9] overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isExpanded}
+        aria-controls={id}
+        className="w-full px-3 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#f7f8f3] transition-colors"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-medium text-gray-900">{title}</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#87A878]/12 text-[#4a6e3d]">
+            {relationships.length} 位
+          </span>
+        </span>
+        <ChevronDown className={cn('w-4 h-4 text-gray-400 transition-transform', isExpanded && 'rotate-180')} />
+      </button>
+
+      {isExpanded && (
+        <div id={id} className="border-t border-black/5 px-3 py-3 space-y-2">
+          {relationships.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
+              {emptyMessage}
+            </p>
+          ) : relationships.map((relationship) => {
+            const isAccepted = relationship.status === 'accepted';
+            const displayUserId = direction === 'i-care-for' ? relationship.user_id : relationship.bestie_id;
+            const relationshipMessage = direction === 'i-care-for'
+              ? isAccepted ? '你可以看到她的 PMS / 经期状态' : '对方的邀请待接受'
+              : isAccepted ? '她可以收到你的 PMS / 经期状态提醒' : '邀请待接受';
+
+            return (
+              <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-white px-3 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{relationshipMessage}</p>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className={cn(
+                    'text-[10px] px-2 py-1 rounded-full',
+                    isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
+                  )}>
+                    {isAccepted ? '已连接' : '待接受'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteBestie(relationship.id)}
+                    disabled={bestieLoading}
+                    className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                    aria-label={`删除 ${getBestieDisplayName(displayUserId)} 的 Bestie 关系`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsModal({
   onClose,
   onSave,
@@ -3441,6 +3563,9 @@ function SettingsModal({
   onRefreshBesties,
   onDeleteBestie,
   onCopyBestieInviteLink,
+  bestieInviteInput,
+  onBestieInviteInputChange,
+  onSubmitBestieInviteCode,
 }: {
   onClose: () => void,
   onSave: (d: CycleData) => void | Promise<void>,
@@ -3483,6 +3608,9 @@ function SettingsModal({
   onRefreshBesties: () => void,
   onDeleteBestie: (relationshipId: string) => void,
   onCopyBestieInviteLink: () => void,
+  bestieInviteInput: string,
+  onBestieInviteInputChange: (value: string) => void,
+  onSubmitBestieInviteCode: () => void,
 }) {
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
     initialData?.lastPeriodStartDate || initialData?.startDate || formatDate(new Date())
@@ -3502,6 +3630,8 @@ function SettingsModal({
   const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
   const [pmsEnabled, setPmsEnabled] = useState<boolean>(initialData?.profile?.pmsEnabled ?? false);
   const [step, setStep] = useState<1 | 2>(1);
+  const [isCaringForExpanded, setIsCaringForExpanded] = useState(true);
+  const [isCaringForMeExpanded, setIsCaringForMeExpanded] = useState(true);
 
   const calculateAgeFromBirthdate = (bd: string) => {
     if (!bd) return 28;
@@ -3554,6 +3684,8 @@ function SettingsModal({
     return `已完成 ${completedCount}/${totalCount} 项，设置越完整，建议越精准`;
   })();
   const canInviteBestie = Boolean(supabaseUserId && acceptedBestieCount < 3);
+  const relationshipsICareFor = bestieRelationships.filter((relationship) => relationship.bestie_id === supabaseUserId);
+  const relationshipsCaringForMe = bestieRelationships.filter((relationship) => relationship.user_id === supabaseUserId);
   const bestieInviteQrUrl = bestieInviteLink
     ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=8&data=${encodeURIComponent(bestieInviteLink)}`
     : '';
@@ -3900,46 +4032,28 @@ function SettingsModal({
             ) : (
               <>
                 <div className="space-y-2">
-                  {bestieRelationships.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-200 bg-[#f7f8f3] px-3 py-3 text-xs text-gray-500 leading-relaxed">
-                      还没有添加 Bestie。复制邀请链接或让对方扫二维码，等她接受后就会出现在这里。
-                    </div>
-                  ) : (
-                    bestieRelationships.map((relationship) => {
-                      const isAccepted = relationship.status === 'accepted';
-                      const isOwner = relationship.user_id === supabaseUserId;
-                      const displayUserId = isOwner ? relationship.bestie_id : relationship.user_id;
-                      return (
-                        <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
-                            <p className="text-xs text-gray-500 mt-0.5">
-                              {isOwner
-                                ? isAccepted ? '已连接，可以收到你的状态提醒' : '邀请待接受'
-                                : isAccepted ? '你正在关怀 TA 的 PMS / 经期状态' : '对方邀请待接受'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 flex-shrink-0">
-                            <span className={cn(
-                              'text-[10px] px-2 py-1 rounded-full',
-                              isAccepted ? 'bg-[#87A878]/12 text-[#4a6e3d]' : 'bg-amber-50 text-amber-700'
-                            )}>
-                              {isAccepted ? '已连接' : '待接受'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteBestie(relationship.id)}
-                              disabled={bestieLoading}
-                              className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                              aria-label="删除 Bestie 关系"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+                  <BestieRelationshipSection
+                    id="besties-i-care-for"
+                    title="我在关心她"
+                    relationships={relationshipsICareFor}
+                    isExpanded={isCaringForExpanded}
+                    onToggle={() => setIsCaringForExpanded((expanded) => !expanded)}
+                    direction="i-care-for"
+                    emptyMessage="还没有需要你关心的 Bestie。收到邀请并绑定后，她会出现在这里。"
+                    bestieLoading={bestieLoading}
+                    onDeleteBestie={onDeleteBestie}
+                  />
+                  <BestieRelationshipSection
+                    id="besties-caring-for-me"
+                    title="她在关心我"
+                    relationships={relationshipsCaringForMe}
+                    isExpanded={isCaringForMeExpanded}
+                    onToggle={() => setIsCaringForMeExpanded((expanded) => !expanded)}
+                    direction="caring-for-me"
+                    emptyMessage="还没有正在关心你的 Bestie。你可以通过下方链接或二维码邀请她。"
+                    bestieLoading={bestieLoading}
+                    onDeleteBestie={onDeleteBestie}
+                  />
                 </div>
 
                 <div className={cn('rounded-xl border px-3 py-3', canInviteBestie ? 'border-[#87A878]/20 bg-[#f3f6ef]' : 'border-gray-200 bg-gray-50')}>
@@ -3974,6 +4088,34 @@ function SettingsModal({
                         复制邀请链接
                       </button>
                     </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-black/5 bg-[#fcfcf9] px-3 py-3">
+                  <div className="flex items-center gap-1.5 text-[#4a6e3d]">
+                    <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    <p className="text-xs font-medium">输入邀请码 / 粘贴邀请链接</p>
+                  </div>
+                  <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                    收到 Bestie 的邀请链接或邀请码，粘贴到这里就能连接。
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={bestieInviteInput}
+                      onChange={(e) => onBestieInviteInputChange(e.target.value)}
+                      placeholder="粘贴邀请链接或邀请码"
+                      disabled={bestieLoading}
+                      className="flex-1 min-w-0 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-1 focus:ring-[#87A878] disabled:opacity-50"
+                    />
+                    <button
+                      type="button"
+                      onClick={onSubmitBestieInviteCode}
+                      disabled={bestieLoading || !bestieInviteInput.trim()}
+                      className="flex-shrink-0 rounded-lg bg-[#87A878] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#6d8f60] disabled:bg-gray-200 disabled:text-gray-400"
+                    >
+                      连接
+                    </button>
                   </div>
                 </div>
               </>
