@@ -8,3 +8,7 @@ coverage/
 !.env.example
 .worktrees
 .vercel
+tmp/
+posters/
+cycleflow-pitch-deck-share/
+cycleflow-pitch-deck-share.zip
