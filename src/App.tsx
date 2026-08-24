@@ -2481,6 +2481,13 @@ export default function App() {
         )}
       </main>
 
+      {/* Copyright */}
+      <footer className="mt-10 px-5 max-w-md mx-auto">
+        <p className="text-center text-[11px] leading-relaxed text-gray-400">
+          © 2026 CycleFlow Team. All rights reserved.
+        </p>
+      </footer>
+
       {/* Settings Modal */}
       <AnimatePresence>
         {showSettings && (

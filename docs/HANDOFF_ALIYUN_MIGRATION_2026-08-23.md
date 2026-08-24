@@ -98,38 +98,62 @@ POST /api/pms-chat       （未登录）       → 401
 
 按「不做会怎样」排序，不是按工作量排序。
 
-**1. `certbot renew --dry-run` 从未跑过 —— 优先级最高**
+**1. 证书自动续期 —— 已实测通过（2026-08-23）**
 
-第 7 节那次手写 `cycleflow.conf` 之后，80 端口的 server 块是无条件 `return 301`，**没有给 ACME 验证留例外**。nginx 的 `return` 执行在 server 层的 rewrite 阶段，**早于 location 匹配**，所以 certbot 续期时插入的验证 location 可能根本轮不到；Let's Encrypt 跟随 301 跳到 443，反代给 Node 后被 SPA fallback 返回 index.html，验证失败。
-
-危险在于**故障要到 2026-11-21 证书到期那天才暴露**，届时全站 HTTPS 直接挂。
-
-```bash
-sudo certbot renew --dry-run    # 必须看到 all simulated renewals succeeded
+```text
+sudo certbot renew --dry-run
+→ Congratulations, all simulated renewals succeeded
+  /etc/letsencrypt/live/cycleflow.asia/fullchain.pem (success)
 ```
 
-失败的修法是在 80 端口 `return 301` **之前**加 ACME 例外（`location ^~ /.well-known/acme-challenge/` + `root /var/www/html;`，并把 renewal 配置的 authenticator 改成 webroot），具体写法要按实际报错定。
+> 曾担心第 7 节手写 `cycleflow.conf` 之后，80 端口无条件 `return 301` 会挡掉 ACME 验证（nginx 的 `return` 执行在 server 层 rewrite 阶段，早于 location 匹配）。**这个担心不成立**：certbot 的 nginx 插件在验证时会临时往配置里插入精确匹配的 challenge location 并 reload，验证完再撤掉，本来就是为带跳转的配置设计的。dry-run 走的是完整真实流程（只是不真换证书），结果可信。
+>
+> 保留这条记录是因为：如果将来把 authenticator 从 nginx 插件换成 webroot，这个隐患就会变成真的 —— 那时必须在 `return 301` **之前**加 `location ^~ /.well-known/acme-challenge/`。
 
-**2. 整机重启测试 + 7 个内核安全更新 —— 应该在内测前做，不是之后**
+**2. 整机重启测试 + 内核安全更新 —— 已完成（2026-08-23）**
 
-原先记的是「内测跑通后再做」，**这个判断是错的**：
+原先记的是「内测跑通后再做」，**这个判断是错的**：验收清单只测过 `systemctl restart cycleflow`，从未测过整机重启，所以「nginx 开机自启」「swap 真的从 `/etc/fstab` 挂上」「断电后服务自己恢复」三件事一直只是假设。0 用户时重启零成本，100 人在用时就是线上事故。已改为内测前做。
 
-- 验收清单只测过 `systemctl restart cycleflow`，**从未测过整机重启**。所以「nginx 开机自启」「swap 真的从 `/etc/fstab` 挂上」「断电后服务自己恢复」这三件事目前只是假设
-- 现在用户数 0，重启零成本；100 人在用时重启就是线上事故
-- 内核更新本来就要重启，合成一次做完
+`dnf upgrade-minimal --security` 报 `Nothing to do` —— 这是**正常的**。登录横幅那两行的含义是「新内核已安装，但仍在跑旧内核」，差的只是重启：
 
-```bash
-systemctl is-enabled nginx cycleflow certbot-renew.timer    # 三个都应为 enabled
-swapon --show                                                # 应有一行 2G
-sudo dnf upgrade-minimal --security -y && sudo reboot
-# 回来后只需确认 curl -sI https://cycleflow.asia/healthz → 200
+```text
+rpm -q kernel-core  →  5.10.134-19.1（运行中）
+                       5.10.134-19.8（已装，待重启启用）
 ```
 
-**3. journald 无上限**（见第 11 节 F）。日志从 2025-06-29 起一直在攒，内测会产生更多，磁盘占满会连带搞挂服务。一条命令的事，内测前做掉。
+重启后实测，全部未经手动干预自行恢复：
+
+```text
+uptime      up 0 min
+uname -r    5.10.134-19.8.al8.x86_64     ← 内核已切换
+nginx       active                        ← 开机自启成功
+cycleflow   active                        ← 开机自启成功
+swap        /swapfile 2G，USED 0B         ← 从 fstab 正常挂载
+healthz     HTTP/2 200                    ← 站点自动恢复
+```
+
+**3. journald 日志上限 —— 已完成（2026-08-23）**
+
+`/etc/systemd/journald.conf` 第 22 行 `SystemMaxUse=500M`。当前占用 8M。日志自 2025-06-29 起累积，此前无上限，磁盘占满会连带搞挂服务。
 
 **4. 清理 Supabase Redirect URLs 里的 onrender 条目**（见第 11 节 E）。两分钟，随时可做。
 
-**5. 数据库备份 —— 这是决策不是修复。** 内测用户开始录周期数据后，目前**没有任何恢复手段**。需要去 Supabase Dashboard 确认当前计划是否含每日自动备份。3-5 人时可以接受，放开到 100 人前必须有答案。
+**5. 数据库备份 —— 确认为「无备份」，这是扩量前的硬门槛（2026-08-23 查证）**
+
+Supabase Dashboard → Database → Backups 显示：
+
+> **Free Plan does not include project backups.** Upgrade to the Pro Plan for up to 7 days of scheduled backups.
+
+页面顶部那句「Projects are backed up daily around midnight」是**通用说明文字，不是当前项目的状态**，容易看反。当前实际状态：**一份备份都没有**，内测用户录入的周期数据一旦丢失不可恢复。
+
+同一层级还有第二个免费版限制：**项目闲置约一周会被自动暂停**。暂停后页面仍能打开（静态资源在自己的服务器上），但所有登录和数据同步失败 —— 故障表现容易被误判成代码问题。内测期间每天有人用不会触发，内测断档或结束后放着不管就会。
+
+放开到 100 人前必须二选一：
+
+- **升 Pro（约 $25/月）** —— 7 天滚动备份 + 不会自动暂停，一步到位。**推荐**：用户数据丢失没有第二次机会，这是本项目最便宜的一次风险对冲。
+- **自建 `pg_dump` 定时任务** —— 免费，但要把数据库密码放上服务器（多一个密钥要管），且**解决不了自动暂停问题**。
+
+3-5 人这一轮可以先不升级，但开测前应手动导出一次全量备份存本地。
 
 **6. 没有任何监控告警。** `Restart=always` 只能救进程崩溃，救不了磁盘占满、OOM 循环、证书续期失败这类问题 —— 出事时你只能等用户来报。小规模内测可接受，扩量前需要补。
 
@@ -148,7 +172,7 @@ sudo dnf upgrade-minimal --security -y && sudo reboot
 
 - ~~`SUPABASE_SMS_HOOK_SECRET` 旧值曾在聊天截图中明文出现，必须换新~~ —— 已于 2026-08-23 重新生成并填入 `.env`。
 - `ALIYUN_ACCESS_KEY_ID` / `SECRET` 由队友经微信传递过，验收通过后在 RAM 新建一对替换，旧的先禁用观察几天再删（见第 11 节 B）。
-- 系统有 7 个内核安全更新待装（`sudo dnf upgrade-minimal --security`），装完需重启。~~内测跑通后再做~~ —— 改为**内测前做**，理由见上方「开放内测前还剩什么」第 2 条。
+- ~~系统有 7 个内核安全更新待装~~ —— 已于 2026-08-23 完成：新内核本就已安装，重启后切换到 `5.10.134-19.8`，重启验证一并通过。
 
 ---
 
@@ -646,6 +670,10 @@ RAM 用户 `power-application-user` 当前持有 `PowerUserAccess`，远超所�
 
 先禁用观察几天，确认无异常再删除。
 
+> **这一项同时是权属项，优先级比原先记的高**（2026-08-24 补）。短信签名是 `恒创联众`、模板 `100001`，值来自队友那台生产服务器 —— 也就是说核心登录链路跑在**别人主体的阿里云账号**下。签名和模板按企业主体审核，无法迁移到你自己账号。对方欠费、被封或不再提供，用户直接登不进来，且你修不了。另外用户收到验证码时看到的发信方是一个陌生公司名，对一个讲信任的女性健康产品是实打实的体验损失。
+>
+> 建议在扩量之前，用你自己的实名主体去阿里云申请 CycleFlow 的短信签名和模板（审核通常几个工作日）。先去确认那对 AccessKey 属于谁的主账号。详见 `HANDOFF_IP_OWNERSHIP_2026-08-24.md` 第 5 步。
+
 ### C. 下线队友服务器
 
 保留 3-7 天回退窗口。下线前确认 Supabase 无任何配置指向该域名。
@@ -662,12 +690,14 @@ RAM 用户 `power-application-user` 当前持有 `PowerUserAccess`，远超所�
 
 ### F. 日志轮转
 
-`journalctl` 默认无上限，磁盘容易被占满：
+~~`journalctl` 默认无上限，磁盘容易被占满~~ —— 已于 2026-08-23 完成，`SystemMaxUse=500M`：
 
 ```bash
-sudo sed -i 's/^#SystemMaxUse=.*/SystemMaxUse=500M/' /etc/systemd/journald.conf
+sudo sed -i 's/^#\?SystemMaxUse=.*/SystemMaxUse=500M/' /etc/systemd/journald.conf
 sudo systemctl restart systemd-journald
 ```
+
+> 原文写的是 `s/^#SystemMaxUse=/`，只能匹配注释状态那一行。用 `^#\?` 才能兼容「已取消注释」的情况。改完务必 `grep -n '^SystemMaxUse'` 确认真的写进去了 —— sed 不匹配时是**静默无效**，不报错。
 
 ### G. 拆分 App.tsx
 
