@@ -634,8 +634,10 @@ export default function App() {
 
   // Fitness goal note for workout module
   const fitnessGoalNote = (() => {
-    if (fitnessGoal === 'lose_fat') return '减脂目标：训练前后记得正常吃饭，别空腹硬练，具体营养安排可以咨询专业人员。';
-    if (fitnessGoal === 'build_muscle') return '增肌目标：吃够、练够、睡够，比任何补剂都重要。';
+    if (fitnessGoal === 'lose_fat')
+      return '减脂目标：膳食指南建议蛋白质每天约每公斤体重1.2-1.6g（因总热量和训练量而异），训练前后正常吃饭、别空腹硬练，也别过度节食。';
+    if (fitnessGoal === 'build_muscle')
+      return '增肌目标：膳食指南建议蛋白质每天约每公斤体重1.4-2.0g，碳水吃够才有力气练，吃够、练够、睡够比任何补剂都重要。';
     return null;
   })();
 
@@ -972,7 +974,7 @@ export default function App() {
         if (trend < 0) {
           setActiveAlert({
             title: '减脂进展',
-            message: '卵泡期代谢较高，是减脂的好时机。训练前后记得正常吃饭、别空腹硬练，具体营养安排可以咨询专业人员。'
+            message: '卵泡期代谢较高，是减脂的好时机。膳食指南建议蛋白质每天约每公斤体重1.2-1.6g，训练前后正常吃饭、别空腹硬练。'
           });
         }
       }

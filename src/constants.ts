@@ -33,7 +33,7 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '轻松任务',
     diet: '可以适当吃些含铁食物（红肉、菠菜），温热、好消化的东西吃着也舒服。',
     workout: '轻度瑜伽、散步、拉伸。避免剧烈运动。',
-    supplements: ['维生素B群', '铁剂'],
+    supplements: ['维生素B群 (可能有助于缓解痛经)', '铁剂 (补充经期流失)'],
     moodInsights: {
       great: {
         reason: '月经期雌激素和孕激素都处于低谷，但你的身体正在完成一次自我更新，有时候这种"清空感"反而带来轻盈。',
@@ -125,7 +125,7 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '重要会议',
     diet: '推荐高纤维、好脂肪的搭配（三文鱼、牛油果、大量蔬菜），吃得清爽又满足。',
     workout: '高强度力量训练、动感单车、团体运动。',
-    supplements: ['镁片', '锌'],
+    supplements: ['镁片 (放松肌肉)', '锌'],
     moodInsights: {
       great: {
         reason: '排卵期雌激素和睾酮同时达到峰值，这是你整个周期中最有魅力和自信的时刻，生理机制在全力支持你。',
@@ -171,7 +171,7 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '整理收尾',
     diet: '推荐复合碳水，饱腹感强、血糖也更平稳（如红薯、燕麦）；想吃甜的是黄体期常见的感受，不用苛责自己。',
     workout: '黄体后期韧带变软，不宜高强度冲击。推荐普拉提、中低强度力量训练。',
-    supplements: ['镁片', '钙'],
+    supplements: ['镁片 (可能有助于改善睡眠)', '钙 (可能有助于缓解PMS)'],
     moodInsights: {
       great: {
         reason: '黄体期孕激素上升，有些人会感到平静和专注，这是身体在为可能的孕育做准备，带来的"筑巢感"。',
@@ -242,7 +242,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'iron': {
     name: '铁剂',
-    benefits: ['铁补充'],
+    benefits: ['补充经期铁流失'],
     phases: ['Menstrual', 'Follicular'],
     conditions: ['all'],
     improvements: ['energy', 'fatigue'],
@@ -250,7 +250,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'magnesium': {
     name: '镁片',
-    benefits: ['肌肉放松'],
+    benefits: ['肌肉放松', '可能有助于改善睡眠'],
     phases: ['Ovulatory', 'Luteal'],
     conditions: ['all', 'pcos'],
     improvements: ['sleep', 'mood', 'pms'],
@@ -258,7 +258,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'calcium': {
     name: '钙',
-    benefits: ['骨骼健康'],
+    benefits: ['骨骼健康', '可能有助于缓解PMS'],
     phases: ['Luteal'],
     conditions: ['all'],
     improvements: ['pms', 'bone-health'],
@@ -266,7 +266,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'vitamin-b': {
     name: '维生素B群',
-    benefits: ['能量代谢'],
+    benefits: ['能量代谢', '可能有助于缓解痛经'],
     phases: ['Menstrual'],
     conditions: ['all'],
     improvements: ['pain', 'energy'],
@@ -322,7 +322,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'melatonin': {
     name: '褪黑素',
-    benefits: ['睡眠支持'],
+    benefits: ['可能有助于改善睡眠'],
     phases: ['Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['sleep'],
