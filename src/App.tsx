@@ -1451,6 +1451,12 @@ export default function App() {
       setBestieMessage('这是你自己的邀请码，复制后发给朋友吧');
       return false;
     }
+    // 上限拦截：已绑满 3 位且邀请方还不是自己的 bestie 时拒绝
+    // （数据库 trigger 会兜底，这里提前给出中文提示）
+    if (acceptedBestieCount >= 3 && !acceptedBestiePartnerIds.has(inviterId)) {
+      setBestieMessage('最多只能绑定 3 位 Bestie，先和其中一位解除关系，再接受新邀请吧');
+      return false;
+    }
     setBestieLoading(true);
     try {
       await acceptBestieInvite(inviterId);
@@ -1526,9 +1532,17 @@ export default function App() {
 
   const supabaseConfigError = getSupabaseConfigError();
   const hasCloudSyncIssue = Boolean(cycleSyncError && cycleSyncError !== supabaseConfigError);
-  const acceptedBestieCount = bestieRelationships.filter((relationship) => (
-    relationship.user_id === supabaseUserId && relationship.status === 'accepted'
-  )).length;
+  // 双向统计：自己邀请的（user_id）和接受邀请绑定的（bestie_id）都算，
+  // 同一对用户互发邀请形成两行时按对方去重，只算 1 位。
+  const acceptedBestiePartnerIds = new Set(
+    bestieRelationships
+      .filter((relationship) => relationship.status === 'accepted'
+        && (relationship.user_id === supabaseUserId || relationship.bestie_id === supabaseUserId))
+      .map((relationship) => (
+        relationship.user_id === supabaseUserId ? relationship.bestie_id : relationship.user_id
+      ))
+  );
+  const acceptedBestieCount = supabaseUserId ? acceptedBestiePartnerIds.size : 0;
   const sortedPeriodHistory = [...periodHistory].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   const latestPeriodInterval = sortedPeriodHistory.length >= 2
     ? daysBetween(sortedPeriodHistory[0].date, sortedPeriodHistory[1].date)

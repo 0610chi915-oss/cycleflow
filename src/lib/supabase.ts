@@ -376,11 +376,13 @@ export async function deleteBestieRelationship(relationshipId: string) {
 export async function insertBestieNotificationForAcceptedBesties(userId: string, type: BestieNotificationType) {
   if (!supabase) return false;
 
+  // 双向关系：自己发起邀请（user_id）或接受他人邀请（bestie_id）建立的
+  // accepted 关系都算，否则接受方方向绑定的 bestie 永远收不到通知。
   const { data: acceptedBesties, error: relationshipError } = await supabase
     .from('bestie_relationships')
     .select('id')
-    .eq('user_id', userId)
     .eq('status', 'accepted')
+    .or(`user_id.eq.${userId},bestie_id.eq.${userId}`)
     .limit(1);
   if (relationshipError) throw relationshipError;
   if (!acceptedBesties?.length) return false;
