@@ -31,7 +31,7 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-rose-200',
     task: '适合内省、独立工作、例行公事。避免高压决策。',
     shortAdvice: '轻松任务',
-    diet: '推荐补铁、暖身食物（姜汤、红肉、菠菜）。',
+    diet: '可以适当吃些含铁食物（红肉、菠菜），温热、好消化的东西吃着也舒服。',
     workout: '轻度瑜伽、散步、拉伸。避免剧烈运动。',
     supplements: ['维生素B群 (缓解痛经)', '铁剂 (补充流失)'],
     moodInsights: {
@@ -357,12 +357,12 @@ export const SPECIAL_CONDITIONS = {
       Luteal: '力量训练、中等强度有氧。避免空腹训练。',
     },
     dietOverride: {
-      Menstrual: '补铁、暖身食物（姜汤、红肉、菠菜）。',
+      Menstrual: '含铁食物（红肉、菠菜），温热、好消化的日常饮食。',
       Follicular: '高纤维植物性饮食、全食物、优质蛋白。避免超加工食品。',
-      Ovulatory: '抗炎食物、高纤维（三文鱼、牛油果、大量蔬菜）。',
-      Luteal: '复合碳水平稳血糖（红薯、燕麦）。避免超加工食品。',
+      Ovulatory: '高纤维、优质蛋白（三文鱼、牛油果、大量蔬菜）。',
+      Luteal: '复合碳水（红薯、燕麦）。避免超加工食品。',
     },
-    notes: '不建议空腹训练。睡眠和减压是治疗的一部分。',
+    notes: '不建议空腹训练。睡眠和减压很重要。具体方案建议与医生沟通。',
   },
   endometriosis: {
     name: '子宫内膜异位症',
@@ -373,12 +373,12 @@ export const SPECIAL_CONDITIONS = {
       Luteal: '温和瑜伽、散步、拉伸。减少运动强度。',
     },
     dietOverride: {
-      Menstrual: '抗炎饮食、暖身食物、高纤维果蔬。',
-      Follicular: '抗炎饮食、高纤维、优质蛋白。',
-      Ovulatory: '抗炎食物、彩色蔬果、避免超加工食品。',
-      Luteal: '抗炎饮食、复合碳水、避免高糖高盐。',
+      Menstrual: '均衡饮食、高纤维果蔬，温热、好消化为主。',
+      Follicular: '均衡饮食、高纤维、优质蛋白。',
+      Ovulatory: '彩色蔬果、优质蛋白，避免超加工食品。',
+      Luteal: '均衡饮食、复合碳水，避免高糖高盐。',
     },
-    notes: '可尝试月经前10-14天冷水暴露（10°C，10分钟）。如疼痛影响日常，请务必就医。',
+    notes: '如疼痛影响日常生活，请及时就医。饮食和运动方案建议咨询医生后调整。',
   },
   perimenopause: {
     name: '围绝经期',
@@ -389,12 +389,12 @@ export const SPECIAL_CONDITIONS = {
       Luteal: '力量训练3次/周 + 有氧2-4次/周。更短、更高质量。',
     },
     dietOverride: {
-      Menstrual: '补铁、暖身食物。',
-      Follicular: '高蛋白（每餐均匀分配）、彩色蔬果（30种/周目标）。',
-      Ovulatory: '抗炎饮食、高蛋白、多样化肠道菌群。',
-      Luteal: '高蛋白、复合碳水、抗炎食物。',
+      Menstrual: '含铁食物、温热好消化。',
+      Follicular: '高蛋白（每餐均匀分配）、多样蔬果。',
+      Ovulatory: '均衡饮食、高蛋白、多样蔬果。',
+      Luteal: '高蛋白、复合碳水、多吃蔬菜。',
     },
-    notes: '蛋白质需求增加。避免长时间低强度有氧。',
+    notes: '蛋白质摄入可以适当增加。避免长时间低强度有氧。',
   },
 };
 
