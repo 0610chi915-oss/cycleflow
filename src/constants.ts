@@ -33,7 +33,7 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '轻松任务',
     diet: '可以适当吃些含铁食物（红肉、菠菜），温热、好消化的东西吃着也舒服。',
     workout: '轻度瑜伽、散步、拉伸。避免剧烈运动。',
-    supplements: ['维生素B群 (缓解痛经)', '铁剂 (补充流失)'],
+    supplements: ['维生素B群 (可能有助于缓解痛经)', '铁剂 (补充经期流失)'],
     moodInsights: {
       great: {
         reason: '月经期雌激素和孕激素都处于低谷，但你的身体正在完成一次自我更新，有时候这种"清空感"反而带来轻盈。',
@@ -56,8 +56,8 @@ export const PHASES: Record<PhaseKey, {
       low: {
         reason: '月经期前列腺素分泌增加，会引起子宫收缩，同时雌激素骤降会影响大脑血清素水平，低落感是身体真实的信号。',
         metaphor: '就像手机电量只剩 10%，需要先充电，不是你的问题。',
-        suitable: '热敷腹部、喝姜茶、允许自己休息、看轻松的内容',
-        avoid: '自我批评、强撑着完成高难度任务、冷饮冷食',
+        suitable: '热敷腹部、喝点温热的水、允许自己休息、看轻松的内容',
+        avoid: '自我批评、强撑着完成高难度任务',
       },
       bad: {
         reason: '月经期激素骤降 + 前列腺素引发的身体不适，双重叠加让情绪跌入低谷，这是生理机制在起作用，不是你"太脆弱"。',
@@ -77,9 +77,9 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-emerald-200',
     task: '创造力爆发，适合头脑风暴、开启新项目、深度学习。',
     shortAdvice: '创意工作',
-    diet: '推荐发酵食物、高蛋白、轻盈沙拉（泡菜、鸡胸肉）。',
+    diet: '推荐高蛋白、轻盈沙拉这类清爽的组合（泡菜、鸡胸肉），发酵食物也可以换着吃。',
     workout: '高强度间歇训练（HIIT）、跑步、力量训练。',
-    supplements: ['益生菌 (肠道健康)', '维生素C (抗氧化)'],
+    supplements: ['益生菌', '维生素C'],
     moodInsights: {
       great: {
         reason: '卵泡期雌激素持续上升，大脑多巴胺和血清素分泌增加，你现在的好状态完全有生理依据。',
@@ -123,9 +123,9 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-amber-200',
     task: '雌激素达到峰值，语言表达能力和社交魅力处于最高点。建议安排：商务谈判、公开演讲、约会。',
     shortAdvice: '重要会议',
-    diet: '推荐抗炎食物、高纤维（三文鱼、牛油果、大量蔬菜）。',
+    diet: '推荐高纤维、好脂肪的搭配（三文鱼、牛油果、大量蔬菜），吃得清爽又满足。',
     workout: '高强度力量训练、动感单车、团体运动。',
-    supplements: ['镁片 (放松肌肉)', '锌 (支持排卵)'],
+    supplements: ['镁片 (放松肌肉)', '锌'],
     moodInsights: {
       great: {
         reason: '排卵期雌激素和睾酮同时达到峰值，这是你整个周期中最有魅力和自信的时刻，生理机制在全力支持你。',
@@ -169,9 +169,9 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-indigo-200',
     task: '适合细节处理、财务报表、项目收尾。避免开启新项目。',
     shortAdvice: '整理收尾',
-    diet: '推荐复合碳水（预防暴饮暴食，平稳血糖，如红薯、燕麦）。',
+    diet: '推荐复合碳水，饱腹感强、血糖也更平稳（如红薯、燕麦）；想吃甜的是黄体期常见的感受，不用苛责自己。',
     workout: '黄体后期韧带变软，不宜高强度冲击。推荐普拉提、中低强度力量训练。',
-    supplements: ['镁片 (改善睡眠/情绪)', '钙 (缓解PMS)'],
+    supplements: ['镁片 (可能有助于改善睡眠)', '钙 (可能有助于缓解PMS)'],
     moodInsights: {
       great: {
         reason: '黄体期孕激素上升，有些人会感到平静和专注，这是身体在为可能的孕育做准备，带来的"筑巢感"。',
@@ -200,7 +200,7 @@ export const PHASES: Record<PhaseKey, {
       bad: {
         reason: '黄体后期孕激素骤降 + 雌激素撤退，双重打击让大脑神经递质失衡，易怒、焦虑、悲伤都是 PMS 的典型表现，这是激素在作用，不是你"太情绪化"。',
         metaphor: '像暴风雨前的低气压，不是你的错，是天气系统在变化。',
-        suitable: '充分休息、镁补充、热敷、告诉身边人你需要理解',
+        suitable: '充分休息、热敷、吃点想吃的、告诉身边人你需要理解',
         avoid: '重要决策、激烈争论、自我否定、高糖高盐（会加重水肿和情绪波动）',
       },
     },
@@ -218,15 +218,15 @@ export const SUPPLEMENT_DATABASE: Record<string, {
 }> = {
   'vitamin-d3': {
     name: '维生素D3',
-    benefits: ['骨骼健康', '免疫支持', '情绪改善'],
+    benefits: ['骨骼健康', '免疫支持'],
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['mood', 'energy', 'bone-health'],
     timing: '早餐后',
   },
   'creatine': {
-    name: '肌酸 (3-5g/天)',
-    benefits: ['肌肉恢复', '情绪改善', '脑部代谢', '肠道健康'],
+    name: '肌酸',
+    benefits: ['运动表现', '肌肉恢复'],
     phases: ['Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['mood', 'energy', 'fitness'],
@@ -234,15 +234,15 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'omega3': {
     name: 'Omega-3',
-    benefits: ['抗炎', '心血管健康', '大脑健康'],
+    benefits: ['心血管健康', '大脑健康'],
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'endometriosis', 'perimenopause'],
     improvements: ['inflammation', 'mood', 'heart-health'],
     timing: '早餐后',
   },
   'iron': {
-    name: '铁剂 (甘氨酸铁/羰基铁)',
-    benefits: ['补充月经流失', '改善疲劳', '提升铁蛋白'],
+    name: '铁剂',
+    benefits: ['补充经期铁流失'],
     phases: ['Menstrual', 'Follicular'],
     conditions: ['all'],
     improvements: ['energy', 'fatigue'],
@@ -250,7 +250,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'magnesium': {
     name: '镁片',
-    benefits: ['改善睡眠', '缓解PMS', '放松肌肉', '情绪稳定'],
+    benefits: ['肌肉放松', '可能有助于改善睡眠'],
     phases: ['Ovulatory', 'Luteal'],
     conditions: ['all', 'pcos'],
     improvements: ['sleep', 'mood', 'pms'],
@@ -258,7 +258,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'calcium': {
     name: '钙',
-    benefits: ['缓解PMS', '骨骼健康'],
+    benefits: ['骨骼健康', '可能有助于缓解PMS'],
     phases: ['Luteal'],
     conditions: ['all'],
     improvements: ['pms', 'bone-health'],
@@ -266,7 +266,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'vitamin-b': {
     name: '维生素B群',
-    benefits: ['缓解痛经', '能量代谢'],
+    benefits: ['能量代谢', '可能有助于缓解痛经'],
     phases: ['Menstrual'],
     conditions: ['all'],
     improvements: ['pain', 'energy'],
@@ -290,7 +290,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'zinc': {
     name: '锌',
-    benefits: ['支持排卵', '免疫健康'],
+    benefits: ['免疫支持'],
     phases: ['Ovulatory'],
     conditions: ['all'],
     improvements: ['fertility', 'immunity'],
@@ -298,7 +298,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'coq10': {
     name: '辅酶Q10',
-    benefits: ['细胞能量', '抗氧化', '心血管健康'],
+    benefits: ['抗氧化', '心血管健康'],
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['energy', 'heart-health', 'fatigue'],
@@ -306,7 +306,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'folic-acid': {
     name: '叶酸',
-    benefits: ['细胞生长', '备孕支持', '心血管健康'],
+    benefits: ['细胞生长'],
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all'],
     improvements: ['fertility', 'heart-health'],
@@ -314,7 +314,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'collagen': {
     name: '胶原蛋白',
-    benefits: ['皮肤弹性', '关节健康', '骨骼支持'],
+    benefits: ['皮肤健康', '关节健康'],
     phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['skin', 'bone-health'],
@@ -322,7 +322,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'melatonin': {
     name: '褪黑素',
-    benefits: ['改善睡眠', '调节生物钟'],
+    benefits: ['可能有助于改善睡眠'],
     phases: ['Luteal'],
     conditions: ['all', 'perimenopause'],
     improvements: ['sleep'],
@@ -330,7 +330,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'evening-primrose': {
     name: '月见草油',
-    benefits: ['缓解PMS', '激素平衡', '皮肤健康'],
+    benefits: ['皮肤健康'],
     phases: ['Luteal'],
     conditions: ['all', 'pcos'],
     improvements: ['pms', 'mood', 'skin'],
@@ -338,7 +338,7 @@ export const SUPPLEMENT_DATABASE: Record<string, {
   },
   'ashwagandha': {
     name: '南非醉茄',
-    benefits: ['压力调节', '睡眠支持', '情绪稳定'],
+    benefits: ['压力调节', '睡眠支持'],
     phases: ['Luteal'],
     conditions: ['all'],
     improvements: ['sleep', 'mood', 'pms'],
@@ -399,19 +399,21 @@ export const SPECIAL_CONDITIONS = {
 };
 
 // Improvement Goals Mapping
+// 注意：这些是用户在设置里自己勾选的"目标"标签文案（描述意图，不是功效承诺），
+// 文案风格受 src/content-policy.test.ts 约束。
 export const IMPROVEMENT_GOALS = {
-  sleep: '改善睡眠',
-  mood: '情绪稳定',
-  energy: '提升能量',
-  pms: '缓解PMS',
-  pain: '缓解疼痛',
-  inflammation: '抗炎',
+  sleep: '睡眠',
+  mood: '情绪',
+  energy: '能量',
+  pms: 'PMS',
+  pain: '疼痛不适',
+  inflammation: '炎症',
   digestion: '肠道健康',
   immunity: '免疫支持',
   fitness: '运动表现',
   'bone-health': '骨骼健康',
   'heart-health': '心血管健康',
-  fertility: '生育支持',
-  fatigue: '改善疲劳',
+  fertility: '生育',
+  fatigue: '疲劳',
   skin: '皮肤健康',
 };

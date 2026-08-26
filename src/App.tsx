@@ -627,15 +627,17 @@ export default function App() {
   // Age-adjusted workout note
   const ageWorkoutNote = (() => {
     if (!age) return null;
-    if (age >= 40) return '40岁后骨密度保护更重要，建议加入跳跃/增强式训练，每周力量训练不少于3次。';
-    if (age <= 20) return '骨密度建立关键期，确保充足钙质和维生素D摄入。';
+    if (age >= 40) return '40岁后骨骼健康更值得关注，可以加入一些跳跃和力量训练，具体安排建议咨询专业人员。';
+    if (age <= 20) return '现在正是骨骼发育的黄金期，注意均衡饮食，钙和维生素D跟得上。';
     return null;
   })();
 
   // Fitness goal note for workout module
   const fitnessGoalNote = (() => {
-    if (fitnessGoal === 'lose_fat') return '减脂目标：训练前补充15g蛋白质+30g碳水，训练后45分钟内补充35g蛋白质。';
-    if (fitnessGoal === 'build_muscle') return '增肌目标：肌酸3-5g/天，训练后45分钟内补充35g蛋白质。';
+    if (fitnessGoal === 'lose_fat')
+      return '减脂目标：膳食指南建议蛋白质每天约每公斤体重1.2-1.6g（因总热量和训练量而异），训练前后正常吃饭、别空腹硬练，也别过度节食。';
+    if (fitnessGoal === 'build_muscle')
+      return '增肌目标：膳食指南建议蛋白质每天约每公斤体重1.4-2.0g，碳水吃够才有力气练，吃够、练够、睡够比任何补剂都重要。';
     return null;
   })();
 
@@ -972,7 +974,7 @@ export default function App() {
         if (trend < 0) {
           setActiveAlert({
             title: '减脂进展',
-            message: '卵泡期代谢较高，是减脂的好时机。记得训练前补充15g蛋白质+30g碳水，训练后45分钟内补充35g蛋白质。'
+            message: '卵泡期代谢较高，是减脂的好时机。膳食指南建议蛋白质每天约每公斤体重1.2-1.6g，训练前后正常吃饭、别空腹硬练。'
           });
         }
       }
@@ -1672,7 +1674,7 @@ export default function App() {
         <div className="space-y-2 text-sm text-gray-700 mb-4">
           <p>1. 🌡️ 热敷腹部和腰部，可以同时使用两个热水袋</p>
           <p>2. 🧘 侧卧蜷缩（胎儿式），减少腹部张力</p>
-          <p>3. 💊 布洛芬 400mg（如无禁忌），在疼痛加剧前服用效果更好</p>
+          <p>3. 💊 如家中备有布洛芬且无禁忌，可按说明书服用；拿不准怎么用，问问药师或医生</p>
         </div>
         <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl">
           <p className="text-xs text-amber-800 leading-relaxed">
@@ -3054,8 +3056,8 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
   const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
   const [selectedTiming, setSelectedTiming] = useState(timingOrder[0]);
   const supplementEmoji: Record<string, string> = {
-    '维生素D3': '☀️', '肌酸 (3-5g/天)': '⚡', 'Omega-3': '🐟',
-    '铁剂 (甘氨酸铁/羰基铁)': '🩸', '镁片': '🌙', '钙': '🦴',
+    '维生素D3': '☀️', '肌酸': '⚡', 'Omega-3': '🐟',
+    '铁剂': '🩸', '镁片': '🌙', '钙': '🦴',
     '维生素B群': '🔋', '益生菌': '🦠', '维生素C': '🍊',
     '锌': '🛡️', '辅酶Q10': '💛', '叶酸': '🌿',
     '胶原蛋白': '✨', '褪黑素': '😴', '月见草油': '🌸',
@@ -3325,14 +3327,14 @@ function WorkoutDisplay({ phase }: { phase: PhaseKey }) {
       { name: '拉伸', emoji: '🤸', duration: '10-15 分钟', note: '缓解经期肌肉紧张' },
     ],
     Follicular: [
-      { name: 'HIIT', emoji: '🏃', duration: '20-30 分钟', note: '代谢率上升，燃脂效率最高' },
-      { name: '跑步', emoji: '🏃‍♀️', duration: '30-45 分钟', note: '雌激素上升，耐力表现佳' },
-      { name: '力量训练', emoji: '🏋️', duration: '40-50 分钟', note: '肌肉合成效率高，适合增肌' },
+      { name: 'HIIT', emoji: '🏃', duration: '20-30 分钟', note: '这周体能状态好，练起来更带劲' },
+      { name: '跑步', emoji: '🏃‍♀️', duration: '30-45 分钟', note: '卵泡期耐力往往更好，可以跑得舒服些' },
+      { name: '力量训练', emoji: '🏋️', duration: '40-50 分钟', note: '状态回升期，适合加点强度' },
     ],
     Ovulatory: [
-      { name: '力量训练', emoji: '🏋️', duration: '40-60 分钟', note: '激素峰值，力量表现最佳' },
-      { name: '动感单车', emoji: '🚴', duration: '30-45 分钟', note: '高能量输出期' },
-      { name: '团体运动', emoji: '🤾', duration: '45-60 分钟', note: '社交能力巅峰，享受运动' },
+      { name: '力量训练', emoji: '🏋️', duration: '40-60 分钟', note: '能量高峰，可以挑战一下平时的重量' },
+      { name: '动感单车', emoji: '🚴', duration: '30-45 分钟', note: '跟着音乐踩，出出汗很痛快' },
+      { name: '团体运动', emoji: '🤾', duration: '45-60 分钟', note: '约朋友一起动，快乐加倍' },
     ],
     Luteal: [
       { name: '普拉提', emoji: '🧘‍♀️', duration: '30-40 分钟', note: '稳定核心，避免关节压力' },
