@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown, Undo2 } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPredictionMarginDays, formatDate } from './utils';
 import { cn } from './lib/utils';
 import { isAbnormalCycleInterval, shouldTriggerPmsBestie } from './cycle-rules';
+import { restorePeriodMarkState, type PeriodMarkUndoSnapshot } from './period-recording';
 import {
   isSupabaseConfigured,
   getSupabaseConfigError,
@@ -40,11 +41,28 @@ import {
 
 const SURVEY_STORAGE_KEY = 'surveyStatusByCycle';
 const SURVEY_COOLDOWN_DAYS = 7;
+const PERIOD_MARK_UNDO_STORAGE_KEY = 'periodMarkUndoSnapshot';
 const BESTIE_RESPONSE_SEEN_STORAGE_KEY = 'bestieResponseSeenIds';
 const BESTIE_INVITE_STORAGE_KEY = 'pendingBestieInviteUserId';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type AppTab = 'today' | 'care' | 'alerts' | 'mine';
+
+const readPeriodMarkUndoSnapshot = (date: string): PeriodMarkUndoSnapshot | null => {
+  try {
+    const raw = localStorage.getItem(PERIOD_MARK_UNDO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PeriodMarkUndoSnapshot>;
+    if (parsed.date !== date || !Array.isArray(parsed.periodHistory)) return null;
+    return {
+      date: parsed.date,
+      cycleData: parsed.cycleData ?? null,
+      periodHistory: parsed.periodHistory,
+    };
+  } catch {
+    return null;
+  }
+};
 
 const SURVEY_Q1_OPTIONS = [
   '大姨妈 / Clue / Flo 等专门 app',
@@ -257,6 +275,7 @@ export default function App() {
   // Alerts
   const [activeAlert, setActiveAlert] = useState<{title: string, message: string} | null>(null);
   const [periodHistory, setPeriodHistory] = useState<PeriodRecord[]>([]);
+  const [showPeriodConfirmation, setShowPeriodConfirmation] = useState(false);
   const [periodAlert, setPeriodAlert] = useState<{ interval: number } | null>(null);
   const [periodSwipeStartX, setPeriodSwipeStartX] = useState<number | null>(null);
   const [swipedPeriodId, setSwipedPeriodId] = useState<string | null>(null);
@@ -737,6 +756,14 @@ export default function App() {
   const handleRecordPeriod = () => {
     const today = formatDate(new Date());
     if (periodHistory.some(r => r.date === today)) return;
+    setShowPeriodConfirmation(false);
+
+    const undoSnapshot: PeriodMarkUndoSnapshot = {
+      date: today,
+      cycleData,
+      periodHistory,
+    };
+    localStorage.setItem(PERIOD_MARK_UNDO_STORAGE_KEY, JSON.stringify(undoSnapshot));
 
     // 庆祝检测：在更新 startDate 之前，用旧数据判断是否落在预测窗口 ±2 天内
     if (cycleData) {
@@ -801,6 +828,53 @@ export default function App() {
     if (last) {
       const interval = daysBetween(today, last.date);
       if (isAbnormalCycleInterval(interval)) setPeriodAlert({ interval });
+    }
+  };
+
+  const handleUndoTodayPeriod = () => {
+    const today = formatDate(new Date());
+    const todayRecord = periodHistory.find((record) => record.date === today);
+    if (!todayRecord) return;
+
+    const snapshot = readPeriodMarkUndoSnapshot(today);
+    const restored = restorePeriodMarkState({
+      date: today,
+      currentCycleData: cycleData,
+      currentPeriodHistory: periodHistory,
+      snapshot,
+    });
+    const restoredHistory = restored.periodHistory;
+    const restoredCycle = restored.cycleData;
+
+    setPeriodHistory(restoredHistory);
+    localStorage.setItem('periodHistory', JSON.stringify(restoredHistory));
+    if (restoredCycle) {
+      setCycleData(restoredCycle);
+      localStorage.setItem('cycleData', JSON.stringify(restoredCycle));
+    }
+    localStorage.removeItem(PERIOD_MARK_UNDO_STORAGE_KEY);
+    setShowCelebration(false);
+    setPeriodAlert(null);
+
+    if (isSupabaseConfigured && supabaseUserId) {
+      (async () => {
+        try {
+          await deletePeriodRecord(supabaseUserId, today);
+          if (restoredCycle) {
+            await upsertUserCycleState({
+              user_id: supabaseUserId,
+              last_period_start_date: restoredCycle.lastPeriodStartDate || restoredCycle.startDate,
+              cycle_length_days: restoredCycle.cycleLength,
+              current_period_start_date: restoredCycle.currentPeriodStartDate || restoredCycle.startDate,
+            });
+            await upsertUserProfile(toUserProfileRow(supabaseUserId, restoredCycle));
+          }
+          setCycleSyncError(null);
+        } catch (err) {
+          setCycleSyncError('撤回经期标记后云端同步失败，本地周期已恢复');
+          console.warn('[supabase] undo-period sync failed', err);
+        }
+      })();
     }
   };
 
@@ -1982,13 +2056,17 @@ export default function App() {
 
                 <div className="grid grid-cols-2 gap-2 p-3 bg-[#f7f8f3] border-t border-black/5">
                   {periodHistory.some(r => r.date === todayStr) ? (
-                    <div className="col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#87A878]/12 border border-[#87A878]/25 text-[#4a6e3d] text-sm font-medium">
-                      <Check className="w-4 h-4" />
-                      今天已标记来月经
-                    </div>
+                    <button
+                      onClick={handleUndoTodayPeriod}
+                      className="col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[#87A878]/12 border border-[#87A878]/25 text-[#4a6e3d] text-sm font-medium hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 transition-colors"
+                      aria-label="撤回今天来月经的标记"
+                    >
+                      <Undo2 className="w-4 h-4" />
+                      已标记今天来月经 · 点击撤回
+                    </button>
                   ) : (
                     <button
-                      onClick={handleRecordPeriod}
+                      onClick={() => setShowPeriodConfirmation(true)}
                       className="flex items-center justify-center gap-2 px-3 py-3 rounded-2xl bg-[#87A878] text-white text-sm font-medium hover:bg-[#6d8f60] transition-colors"
                     >
                       <Calendar className="w-4 h-4" />
@@ -2567,7 +2645,16 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Period Alert Modal */}
+      {/* Period confirmation + alert modals */}
+      <AnimatePresence>
+        {showPeriodConfirmation && (
+          <PeriodConfirmationModal
+            onClose={() => setShowPeriodConfirmation(false)}
+            onConfirm={handleRecordPeriod}
+          />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {periodAlert && (
           <PeriodAlertModal
@@ -4508,6 +4595,47 @@ function AlertModal({ title, message, onClose }: { title: string, message: strin
         >
           我知道了
         </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function PeriodConfirmationModal({ onClose, onConfirm }: { onClose: () => void, onConfirm: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="period-confirmation-title"
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+        className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center"
+      >
+        <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4">
+          <Calendar className="w-6 h-6" />
+        </div>
+        <h3 id="period-confirmation-title" className="text-xl font-serif font-medium mb-2">确认今天来月经了吗？</h3>
+        <p className="text-sm text-gray-600 leading-relaxed mb-6">
+          确认后会从今天重新计算周期。如果点错，仍可点击首页按钮撤回并恢复原来的周期阶段。
+        </p>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-medium hover:bg-gray-200 transition-colors"
+          >
+            先不标记
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="flex-1 bg-[#87A878] text-white rounded-xl py-3 font-medium hover:bg-[#6d8f60] transition-colors"
+          >
+            确认来月经
+          </button>
+        </div>
       </motion.div>
     </motion.div>
   );
