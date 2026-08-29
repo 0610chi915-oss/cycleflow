@@ -4118,6 +4118,12 @@ function SettingsModal({
     if (new Date(currentPeriodStartDate) < new Date(lastPeriodStartDate)) {
       return '最近一次经期不能早于再上一次经期';
     }
+    // 日历上的 max 只是第一道防线，键盘输入能绕过去。这里兜底，
+    // 因为填进未来日期会让周期天数算成负数，后面的预测全错。
+    const today = formatDate(new Date());
+    if (currentPeriodStartDate > today || lastPeriodStartDate > today) {
+      return '经期日期不能填未来，请填已经发生过的那次';
+    }
     const cl = parseInt(cycleLength);
     if (!Number.isFinite(cl) || cl <= 0) return '周期长度必须大于 0';
     if (cl > 120) return '周期长度看起来不太合理（>120 天），请检查';
@@ -4632,7 +4638,12 @@ function SettingsModal({
               <input
                 type="date"
                 value={lastPeriodStartDate}
-                max={currentPeriodStartDate || undefined}
+                // 只挡未来日期，不用另一个字段当 max。
+                // 曾经写的是 max={currentPeriodStartDate}，结果两个字段互相锁死：
+                // 存量数据停在 4 月时，用户从上往下改，这个框里 5 月之后全是灰的，
+                // 看不出原因也没有报错，只能干瞪眼。两者的先后关系由 validate()
+                // 检查并给出中文提示，比在日历上静默禁用要好得多。
+                max={formatDate(new Date())}
                 onChange={(e) => { setLastPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
@@ -4644,7 +4655,8 @@ function SettingsModal({
               <input
                 type="date"
                 value={currentPeriodStartDate}
-                min={lastPeriodStartDate || undefined}
+                // 同上：不拿 lastPeriodStartDate 当 min，只挡未来日期。
+                max={formatDate(new Date())}
                 onChange={(e) => { setCurrentPeriodStartDate(e.target.value); setValidationError(null); }}
                 className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
               />
