@@ -30,7 +30,7 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-rose-200',
     task: '适合内省、独立工作、例行公事。避免高压决策。',
     shortAdvice: '轻松任务',
-    diet: '可以适当吃些含铁食物（红肉、菠菜），温热、好消化的东西吃着也舒服。',
+    diet: '经期可以优先考虑规律、温和、好消化的一餐。如果你经量偏多，可以留意红肉、豆类、深绿叶菜等含铁食物；持续乏力、头晕或经量明显增加时，建议就医评估，不要自行服铁剂。',
     workout: '轻度瑜伽、散步、拉伸。避免剧烈运动。',
     moodInsights: {
       great: {
@@ -75,7 +75,7 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-emerald-200',
     task: '创造力爆发，适合头脑风暴、开启新项目、深度学习。',
     shortAdvice: '创意工作',
-    diet: '推荐高蛋白、轻盈沙拉这类清爽的组合（泡菜、鸡胸肉），发酵食物也可以换着吃。',
+    diet: '主食、蛋白质来源和蔬果搭配起来，就是一顿均衡的日常餐；想吃清爽些，可以选择鸡蛋、豆类、鱼禽和当季蔬果。',
     workout: '高强度间歇训练（HIIT）、跑步、力量训练。',
     moodInsights: {
       great: {
@@ -120,7 +120,7 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-amber-200',
     task: '雌激素达到峰值，语言表达能力和社交魅力处于最高点。建议安排：商务谈判、公开演讲、约会。',
     shortAdvice: '重要会议',
-    diet: '推荐高纤维、好脂肪的搭配（三文鱼、牛油果、大量蔬菜），吃得清爽又满足。',
+    diet: '照常安排主食、蛋白质来源和蔬果即可；鱼类、豆类、坚果和多样蔬菜都可以按喜好轮换。',
     workout: '高强度力量训练、动感单车、团体运动。',
     moodInsights: {
       great: {
@@ -165,7 +165,7 @@ export const PHASES: Record<PhaseKey, {
     border: 'border-indigo-200',
     task: '适合细节处理、财务报表、项目收尾。避免开启新项目。',
     shortAdvice: '整理收尾',
-    diet: '推荐复合碳水，饱腹感强、血糖也更平稳（如红薯、燕麦）；想吃甜的是黄体期常见的感受，不用苛责自己。',
+    diet: '部分人在这几天会感觉食欲变化。可以把全谷物或薯类、蛋奶豆鱼肉和蔬菜搭配在一起，按自己的饥饿感规律进食。',
     workout: '黄体后期韧带变软，不宜高强度冲击。推荐普拉提、中低强度力量训练。',
     moodInsights: {
       great: {
@@ -232,12 +232,7 @@ export const SPECIAL_CONDITIONS = {
       Ovulatory: '高强度力量训练、HIIT。建立骨骼肌改善代谢。',
       Luteal: '力量训练、中等强度有氧。避免空腹训练。',
     },
-    dietOverride: {
-      Menstrual: '含铁食物（红肉、菠菜），温热、好消化的日常饮食。',
-      Follicular: '高纤维植物性饮食、全食物、优质蛋白。避免超加工食品。',
-      Ovulatory: '高纤维、优质蛋白（三文鱼、牛油果、大量蔬菜）。',
-      Luteal: '复合碳水（红薯、燕麦）。避免超加工食品。',
-    },
+    dietNotice: '没有一种固定饮食适合所有 PCOS 用户。优先选择能够长期坚持的均衡饮食；如有血糖、体重或其他个体化目标，请咨询医生或注册营养师。',
     notes: '不建议空腹训练。睡眠和减压很重要。具体方案建议与医生沟通。',
   },
   endometriosis: {
@@ -248,12 +243,7 @@ export const SPECIAL_CONDITIONS = {
       Ovulatory: '中等强度力量训练、游泳。避免跳跃类运动。',
       Luteal: '温和瑜伽、散步、拉伸。减少运动强度。',
     },
-    dietOverride: {
-      Menstrual: '均衡饮食、高纤维果蔬，温热、好消化为主。',
-      Follicular: '均衡饮食、高纤维、优质蛋白。',
-      Ovulatory: '彩色蔬果、优质蛋白，避免超加工食品。',
-      Luteal: '均衡饮食、复合碳水，避免高糖高盐。',
-    },
+    dietNotice: '均衡饮食不能替代子宫内膜异位症的诊断与治疗；疼痛或消化症状影响生活时，请咨询医生或注册营养师。',
     notes: '如疼痛影响日常生活，请及时就医。饮食和运动方案建议咨询医生后调整。',
   },
   perimenopause: {
@@ -264,12 +254,7 @@ export const SPECIAL_CONDITIONS = {
       Ovulatory: '重力训练、增强式训练（Plyometrics）。',
       Luteal: '力量训练3次/周 + 有氧2-4次/周。更短、更高质量。',
     },
-    dietOverride: {
-      Menstrual: '含铁食物、温热好消化。',
-      Follicular: '高蛋白（每餐均匀分配）、多样蔬果。',
-      Ovulatory: '均衡饮食、高蛋白、多样蔬果。',
-      Luteal: '高蛋白、复合碳水、多吃蔬菜。',
-    },
+    dietNotice: '围绝经期的周期可能不规律，不需要按 App 阶段切换饮食。保持规律均衡；如需调整蛋白质或其他营养摄入，请由医生或注册营养师评估。',
     notes: '蛋白质摄入可以适当增加。避免长时间低强度有氧。',
   },
 };
