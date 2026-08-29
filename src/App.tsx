@@ -7,6 +7,7 @@ import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPred
 import { cn } from './lib/utils';
 import { isAbnormalCycleInterval, shouldTriggerPmsBestie } from './cycle-rules';
 import { restorePeriodMarkState, type PeriodMarkUndoSnapshot } from './period-recording';
+import { resolveOwnedSupplements, type OwnedSupplementRecord } from './supplements';
 import {
   isSupabaseConfigured,
   getSupabaseConfigError,
@@ -626,22 +627,7 @@ export default function App() {
     ? SPECIAL_CONDITIONS[specialCondition].dietOverride[currentPhaseKey]
     : currentPhase.diet;
 
-  // Dynamic supplement list: user's inventory × current phase × improvement goals
-  const computedSupplements = (() => {
-    const userOwned = profile?.mySupplements || [];
-    const userGoals = profile?.improvementGoals || [];
-    if (userOwned.length === 0) return []; // return empty if no supplements owned
-
-    return Object.entries(SUPPLEMENT_DATABASE)
-      .filter(([key, sup]) => {
-        const owned = userOwned.includes(key);
-        const phaseMatch = sup.phases.includes(currentPhaseKey);
-        const goalMatch = userGoals.length === 0 || userGoals.some(g => sup.improvements.includes(g));
-        const conditionMatch = sup.conditions.includes('all') || sup.conditions.includes(specialCondition);
-        return owned && phaseMatch && goalMatch && conditionMatch;
-      })
-      .map(([key, sup]) => ({ key, name: sup.name, timing: sup.timing }));
-  })();
+  const computedSupplements = resolveOwnedSupplements(profile?.mySupplements ?? []);
 
   // Age-adjusted workout note
   const ageWorkoutNote = (() => {
@@ -2227,15 +2213,18 @@ export default function App() {
             </ModuleCard>
 
             {/* Module B: Supplement Stack */}
-            <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack" index={1}>
+            <ModuleCard title="我的补剂记录" icon={<Pill className="w-5 h-5" />} subtitle="Supplement log" index={1}>
+              <p className="text-xs text-gray-500 mb-4 bg-gray-50 rounded-lg px-3 py-2 leading-relaxed">
+                这里仅记录你已在使用的补剂，不代表 App 建议开始、停用或调整服法。请以产品标签或医生、药师的建议为准。
+              </p>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900">
-                    干预记录期间不提供额外补剂推荐。补剂可能与药物或个人健康状况相互影响，请先向医生或药师确认。
+                    干预记录期间不提供日常补剂打卡。补剂可能与药物或个人健康状况相互影响，请先向医生或药师确认。
                   </p>
                 </div>
               ) : computedSupplements.length === 0 ? (
-                <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
+                <p className="text-sm text-gray-500">在设置中添加你已在使用的补剂，方便记录每日使用情况。</p>
               ) : (
                 <SupplementList
                   supplements={computedSupplements}
@@ -3135,13 +3124,11 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
 }
 
 function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
-  supplements: { key: string, name: string, timing: string }[],
+  supplements: OwnedSupplementRecord[],
   supplementLogs: SupplementLog[],
   todayStr: string,
   onToggle: (supplement: string, checked: boolean) => void
 }) {
-  const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
-  const [selectedTiming, setSelectedTiming] = useState(timingOrder[0]);
   const supplementEmoji: Record<string, string> = {
     '维生素D3': '☀️', '肌酸': '⚡', 'Omega-3': '🐟',
     '铁剂': '🩸', '镁片': '🌙', '钙': '🦴',
@@ -3150,14 +3137,6 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
     '胶原蛋白': '✨', '褪黑素': '😴', '月见草油': '🌸',
   };
 
-  const groupedByTiming = supplements.reduce((acc, sup) => {
-    if (!acc[sup.timing]) acc[sup.timing] = [];
-    acc[sup.timing].push(sup);
-    return acc;
-  }, {} as Record<string, typeof supplements>);
-  const activeTimings = timingOrder.filter(timing => groupedByTiming[timing]?.length);
-  const activeTiming = activeTimings.includes(selectedTiming) ? selectedTiming : activeTimings[0];
-  const activeSupplements = groupedByTiming[activeTiming] || [];
   const completedCount = supplements.filter((sup) =>
     supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked
   ).length;
@@ -3168,7 +3147,7 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
       <div className="bg-white rounded-2xl border border-black/5 shadow-sm p-4">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">Today stack</p>
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">今日记录</p>
             <p className="text-2xl font-serif text-gray-900 mt-1">{completedCount}/{supplements.length}</p>
           </div>
           <div className="relative w-16 h-16 flex-shrink-0">
@@ -3191,26 +3170,8 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-1 mt-2">
-        {activeTimings.map(timing => (
-          <button
-            key={timing}
-            type="button"
-            onClick={() => setSelectedTiming(timing)}
-            className={cn(
-              'min-h-10 rounded-xl px-2 text-xs font-medium transition-all',
-              activeTiming === timing
-                ? 'bg-white text-[#4a6e3d] shadow-sm'
-                : 'text-gray-500 hover:bg-white/60'
-            )}
-          >
-            {timing}
-          </button>
-        ))}
-      </div>
-
       <div className="mt-2 space-y-2">
-        {activeSupplements.map((sup) => {
+        {supplements.map((sup) => {
           const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
           const emoji = supplementEmoji[sup.name] || '💊';
           return (
@@ -3239,7 +3200,6 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
               </span>
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium text-gray-800">{sup.name}</span>
-                <span className="block text-xs text-gray-400 mt-0.5">{sup.timing}</span>
               </span>
               <span className={cn(
                 'w-7 h-7 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors',

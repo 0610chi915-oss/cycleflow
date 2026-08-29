@@ -12,7 +12,6 @@ export const PHASES: Record<PhaseKey, {
   shortAdvice: string;
   diet: string;
   workout: string;
-  supplements: string[];
   moodInsights: {
     great: { reason: string; metaphor: string; suitable: string; avoid: string };
     good: { reason: string; metaphor: string; suitable: string; avoid: string };
@@ -33,7 +32,6 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '轻松任务',
     diet: '可以适当吃些含铁食物（红肉、菠菜），温热、好消化的东西吃着也舒服。',
     workout: '轻度瑜伽、散步、拉伸。避免剧烈运动。',
-    supplements: ['维生素B群 (可能有助于缓解痛经)', '铁剂 (补充经期流失)'],
     moodInsights: {
       great: {
         reason: '月经期雌激素和孕激素都处于低谷，但你的身体正在完成一次自我更新，有时候这种"清空感"反而带来轻盈。',
@@ -79,7 +77,6 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '创意工作',
     diet: '推荐高蛋白、轻盈沙拉这类清爽的组合（泡菜、鸡胸肉），发酵食物也可以换着吃。',
     workout: '高强度间歇训练（HIIT）、跑步、力量训练。',
-    supplements: ['益生菌', '维生素C'],
     moodInsights: {
       great: {
         reason: '卵泡期雌激素持续上升，大脑多巴胺和血清素分泌增加，你现在的好状态完全有生理依据。',
@@ -125,7 +122,6 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '重要会议',
     diet: '推荐高纤维、好脂肪的搭配（三文鱼、牛油果、大量蔬菜），吃得清爽又满足。',
     workout: '高强度力量训练、动感单车、团体运动。',
-    supplements: ['镁片 (放松肌肉)', '锌'],
     moodInsights: {
       great: {
         reason: '排卵期雌激素和睾酮同时达到峰值，这是你整个周期中最有魅力和自信的时刻，生理机制在全力支持你。',
@@ -171,7 +167,6 @@ export const PHASES: Record<PhaseKey, {
     shortAdvice: '整理收尾',
     diet: '推荐复合碳水，饱腹感强、血糖也更平稳（如红薯、燕麦）；想吃甜的是黄体期常见的感受，不用苛责自己。',
     workout: '黄体后期韧带变软，不宜高强度冲击。推荐普拉提、中低强度力量训练。',
-    supplements: ['镁片 (可能有助于改善睡眠)', '钙 (可能有助于缓解PMS)'],
     moodInsights: {
       great: {
         reason: '黄体期孕激素上升，有些人会感到平静和专注，这是身体在为可能的孕育做准备，带来的"筑巢感"。',
@@ -207,143 +202,24 @@ export const PHASES: Record<PhaseKey, {
   }
 };
 
-// Supplement Database
-export const SUPPLEMENT_DATABASE: Record<string, {
-  name: string;
-  benefits: string[];
-  phases: PhaseKey[];
-  conditions: string[];
-  improvements: string[];
-  timing: '早餐前' | '早餐后' | '午后' | '睡前';
-}> = {
-  'vitamin-d3': {
-    name: '维生素D3',
-    benefits: ['骨骼健康', '免疫支持'],
-    phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all'],
-    improvements: ['mood', 'energy', 'bone-health'],
-    timing: '早餐后',
-  },
-  'creatine': {
-    name: '肌酸',
-    benefits: ['运动表现', '肌肉恢复'],
-    phases: ['Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all'],
-    improvements: ['mood', 'energy', 'fitness'],
-    timing: '早餐后',
-  },
-  'omega3': {
-    name: 'Omega-3',
-    benefits: ['心血管健康', '大脑健康'],
-    phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all', 'endometriosis', 'perimenopause'],
-    improvements: ['inflammation', 'mood', 'heart-health'],
-    timing: '早餐后',
-  },
-  'iron': {
-    name: '铁剂',
-    benefits: ['补充经期铁流失'],
-    phases: ['Menstrual', 'Follicular'],
-    conditions: ['all'],
-    improvements: ['energy', 'fatigue'],
-    timing: '早餐前',
-  },
-  'magnesium': {
-    name: '镁片',
-    benefits: ['肌肉放松', '可能有助于改善睡眠'],
-    phases: ['Ovulatory', 'Luteal'],
-    conditions: ['all', 'pcos'],
-    improvements: ['sleep', 'mood', 'pms'],
-    timing: '睡前',
-  },
-  'calcium': {
-    name: '钙',
-    benefits: ['骨骼健康', '可能有助于缓解PMS'],
-    phases: ['Luteal'],
-    conditions: ['all'],
-    improvements: ['pms', 'bone-health'],
-    timing: '早餐后',
-  },
-  'vitamin-b': {
-    name: '维生素B群',
-    benefits: ['能量代谢', '可能有助于缓解痛经'],
-    phases: ['Menstrual'],
-    conditions: ['all'],
-    improvements: ['pain', 'energy'],
-    timing: '早餐后',
-  },
-  'probiotics': {
-    name: '益生菌',
-    benefits: ['肠道健康', '免疫支持'],
-    phases: ['Follicular'],
-    conditions: ['all', 'pcos'],
-    improvements: ['digestion', 'immunity'],
-    timing: '早餐前',
-  },
-  'vitamin-c': {
-    name: '维生素C',
-    benefits: ['抗氧化', '免疫支持'],
-    phases: ['Follicular'],
-    conditions: ['all'],
-    improvements: ['immunity', 'skin'],
-    timing: '早餐后',
-  },
-  'zinc': {
-    name: '锌',
-    benefits: ['免疫支持'],
-    phases: ['Ovulatory'],
-    conditions: ['all'],
-    improvements: ['fertility', 'immunity'],
-    timing: '早餐后',
-  },
-  'coq10': {
-    name: '辅酶Q10',
-    benefits: ['抗氧化', '心血管健康'],
-    phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all', 'perimenopause'],
-    improvements: ['energy', 'heart-health', 'fatigue'],
-    timing: '午后',
-  },
-  'folic-acid': {
-    name: '叶酸',
-    benefits: ['细胞生长'],
-    phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all'],
-    improvements: ['fertility', 'heart-health'],
-    timing: '早餐后',
-  },
-  'collagen': {
-    name: '胶原蛋白',
-    benefits: ['皮肤健康', '关节健康'],
-    phases: ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'],
-    conditions: ['all', 'perimenopause'],
-    improvements: ['skin', 'bone-health'],
-    timing: '早餐前',
-  },
-  'melatonin': {
-    name: '褪黑素',
-    benefits: ['可能有助于改善睡眠'],
-    phases: ['Luteal'],
-    conditions: ['all', 'perimenopause'],
-    improvements: ['sleep'],
-    timing: '睡前',
-  },
-  'evening-primrose': {
-    name: '月见草油',
-    benefits: ['皮肤健康'],
-    phases: ['Luteal'],
-    conditions: ['all', 'pcos'],
-    improvements: ['pms', 'mood', 'skin'],
-    timing: '早餐后',
-  },
-  'ashwagandha': {
-    name: '南非醉茄',
-    benefits: ['压力调节', '睡眠支持'],
-    phases: ['Luteal'],
-    conditions: ['all'],
-    improvements: ['sleep', 'mood', 'pms'],
-    timing: '睡前',
-  },
+// Supplement names are used only to display supplements the user already owns.
+export const SUPPLEMENT_DATABASE: Record<string, { name: string }> = {
+  'vitamin-d3': { name: '维生素D3' },
+  creatine: { name: '肌酸' },
+  omega3: { name: 'Omega-3' },
+  iron: { name: '铁剂' },
+  magnesium: { name: '镁片' },
+  calcium: { name: '钙' },
+  'vitamin-b': { name: '维生素B群' },
+  probiotics: { name: '益生菌' },
+  'vitamin-c': { name: '维生素C' },
+  zinc: { name: '锌' },
+  coq10: { name: '辅酶Q10' },
+  'folic-acid': { name: '叶酸' },
+  collagen: { name: '胶原蛋白' },
+  melatonin: { name: '褪黑素' },
+  'evening-primrose': { name: '月见草油' },
+  ashwagandha: { name: '南非醉茄' },
 };
 
 // Special Condition Modifications
