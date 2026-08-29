@@ -640,10 +640,11 @@ export default function App() {
 
   // Fitness goal note for workout module
   const fitnessGoalNote = (() => {
+    const mealTimingNote = '训练后不必卡固定时间。正常在接下来的一餐安排蛋、奶、鱼、肉、豆制品等含蛋白质食物即可；一天整体吃够、分散到各餐，比精确计算训练后多少分钟更重要。';
     if (fitnessGoal === 'lose_fat')
-      return '减脂目标：膳食指南建议蛋白质每天约每公斤体重1.2-1.6g（因总热量和训练量而异），训练前后正常吃饭、别空腹硬练，也别过度节食。';
+      return `减脂目标：${mealTimingNote}也别为了短期体重变化过度节食。`;
     if (fitnessGoal === 'build_muscle')
-      return '增肌目标：膳食指南建议蛋白质每天约每公斤体重1.4-2.0g，碳水吃够才有力气练，吃够、练够、睡够比任何补剂都重要。';
+      return `增肌目标：${mealTimingNote}如果经常进行力量训练，蛋白质需求会受到体重、训练量和日常饮食影响；需要具体克数时，建议请注册营养师评估。`;
     return null;
   })();
 
@@ -1035,7 +1036,7 @@ export default function App() {
         if (trend < 0) {
           setActiveAlert({
             title: '减脂进展',
-            message: '卵泡期代谢较高，是减脂的好时机。膳食指南建议蛋白质每天约每公斤体重1.2-1.6g，训练前后正常吃饭、别空腹硬练。'
+            message: '体重变化更适合看长期趋势。继续保持规律饮食和适合自己的活动节奏，别因为单次波动过度节食。'
           });
         }
       }
@@ -1088,7 +1089,7 @@ export default function App() {
     if (cyclesWithLowMood.size >= 3) {
       setActiveAlert({
         title: '情绪周期洞察',
-        message: '你在连续三个黄体后期易出现经前综合征（PMS）情绪低落，建议减少咖啡因摄入，增加镁元素的补充。'
+        message: '你在连续三个黄体后期记录到情绪低落。可以先留意睡眠、压力和日常饮食；如果反复影响生活，建议咨询医生，不要仅凭这条提示改变补剂使用。'
       });
     }
   };
@@ -3011,10 +3012,10 @@ function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWei
       return '黄体期体重波动 1-2kg 是正常的，主要是水分储留，不是脂肪增加。';
     }
     if (fitnessGoal === 'lose_fat' && phase === 'Follicular') {
-      return '卵泡期代谢较高，是减脂的好时机。记得训练前后补充蛋白质。';
+      return '体重变化更适合看长期趋势；保持规律饮食和稳定训练，不需要根据周期阶段额外限制饮食。';
     }
     if (fitnessGoal === 'build_muscle' && (phase === 'Follicular' || phase === 'Ovulatory')) {
-      return '雌激素上升期，肌肉合成效率更高，适合力量训练。';
+      return '增肌进展会受到训练、饮食、睡眠和个体差异共同影响；保持稳定计划，比追逐某个周期阶段更重要。';
     }
     if (phase === 'Menstrual') {
       return '月经期身体在修复，体重可能略有下降，这是正常的。';
