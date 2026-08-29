@@ -188,6 +188,20 @@ export async function signInWithEmail(email: string, password: string) {
   return data;
 }
 
+// Phone + password sign-in. The phone number stays the account identifier;
+// the password is an additional credential, not a replacement for OTP.
+// Callers must pass an already-normalized E.164 number (+86...), the same form
+// used by sendPhoneLoginOtp, otherwise Supabase treats it as a different account.
+export async function signInWithPhonePassword(phone: string, password: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const { data, error } = await supabase.auth.signInWithPassword({
+    phone,
+    password,
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function signOutFromSupabase() {
   if (!supabase) return;
   const { error } = await supabase.auth.signOut();
@@ -218,6 +232,11 @@ export interface SurveyResponseInsert {
   user_id: string;
   answers: unknown;
   survey_version: string;
+}
+
+export interface UserDisplayNameRow {
+  user_id: string;
+  nickname: string;
 }
 
 export interface BestieNotificationRow {
@@ -282,11 +301,20 @@ export async function fetchPeriodRecords(userId: string) {
   return (data || []).map((row: { period_start_date: string }) => row.period_start_date);
 }
 
+// ignoreDuplicates is deliberate, not a shortcut.
+//
+// The table is (user_id, period_start_date, created_at) with the first two as
+// the primary key, so a conflicting row is byte-for-byte the row we would write
+// anyway -- there is nothing to update. A plain upsert compiles to
+// INSERT ... ON CONFLICT DO UPDATE, which Postgres refuses unless the role holds
+// UPDATE on the table, even when zero rows actually conflict. Granting UPDATE to
+// satisfy that would open a write path users never need (they only add or delete
+// period dates). ON CONFLICT DO NOTHING keeps the privilege set minimal.
 export async function upsertPeriodRecords(userId: string, dates: string[]) {
   if (!supabase || dates.length === 0) return;
   const { error } = await supabase.from('period_records').upsert(
     [...new Set(dates)].map((date) => ({ user_id: userId, period_start_date: date })),
-    { onConflict: 'user_id,period_start_date' }
+    { onConflict: 'user_id,period_start_date', ignoreDuplicates: true }
   );
   if (error) throw error;
 }
@@ -342,6 +370,52 @@ export async function insertSurveyResponse(input: SurveyResponseInsert) {
       survey_version: input.survey_version,
     });
   if (error) throw error;
+}
+
+export const DISPLAY_NAME_MAX_LENGTH = 20;
+
+export async function fetchMyDisplayName(userId: string) {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('user_display_names')
+    .select('user_id,nickname')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as UserDisplayNameRow | null)?.nickname ?? null;
+}
+
+export async function upsertMyDisplayName(userId: string, nickname: string) {
+  if (!supabase) throw new Error(getSupabaseConfigError() || 'Supabase is not configured');
+  const trimmed = nickname.trim();
+  if (!trimmed || trimmed.length > DISPLAY_NAME_MAX_LENGTH) {
+    throw new Error(`昵称需要 1-${DISPLAY_NAME_MAX_LENGTH} 个字`);
+  }
+  const { error } = await supabase
+    .from('user_display_names')
+    .upsert(
+      {
+        user_id: userId,
+        nickname: trimmed,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+  if (error) throw error;
+  return trimmed;
+}
+
+// Returns a { userId: nickname } map for accepted besties only.
+// Backed by a SECURITY DEFINER RPC so no direct table access to other users is
+// granted; users who never set a nickname simply have no entry here.
+export async function fetchBestieDisplayNames(): Promise<Record<string, string>> {
+  if (!supabase) return {};
+  const { data, error } = await supabase.rpc('fetch_bestie_display_names');
+  if (error) throw error;
+  return ((data || []) as UserDisplayNameRow[]).reduce((acc, row) => {
+    if (row.nickname) acc[row.user_id] = row.nickname;
+    return acc;
+  }, {} as Record<string, string>);
 }
 
 export async function fetchBestieRelationships(userId: string) {

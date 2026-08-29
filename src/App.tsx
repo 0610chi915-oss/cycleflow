@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown, Undo2 } from 'lucide-react';
+import { Settings, Calendar, Briefcase, Utensils, Activity, Pill, Smile, X, Check, AlertCircle, Cloud, Heart, Link2, Copy, Trash2, QrCode, RefreshCw, ChevronDown, Undo2, Eye, EyeOff } from 'lucide-react';
 import { PhaseKey, CycleData, WeightLog, MoodLog, SupplementLog, SpecialCondition, FitnessGoal, PeriodRecord, InterventionState, BestieType, PMSChatMessage, PMSChatSession, CycleSurveyResponse, CycleSurveyStatusByCycle, BestieRelationshipRow, BestieResponseFeedItem, BestieNotificationType, BestieInboxNotification } from './types';
 import { PHASES, SUPPLEMENT_DATABASE, SPECIAL_CONDITIONS, IMPROVEMENT_GOALS } from './constants';
 import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPredictionMarginDays, formatDate } from './utils';
@@ -22,6 +22,11 @@ import {
   updateCurrentUserPassword,
   sendPhoneLoginOtp,
   verifyPhoneLoginOtp,
+  signInWithPhonePassword,
+  fetchMyDisplayName,
+  upsertMyDisplayName,
+  fetchBestieDisplayNames,
+  DISPLAY_NAME_MAX_LENGTH,
   fetchUserCycleState,
   upsertUserCycleState,
   fetchPeriodRecords,
@@ -194,10 +199,15 @@ const mapRangeToAge = (ageRange?: string | null) => {
 const getAuthErrorMessage = (error: unknown) => {
   const msg = (error as { message?: string })?.message || '未知错误';
   const lower = msg.toLowerCase();
-  if (lower.includes('invalid login credentials')) return '登录失败：邮箱或密码错误';
+  if (lower.includes('invalid login credentials')) return '登录失败：账号或密码错误';
   if (lower.includes('email not confirmed')) return '登录失败：邮箱未验证，请先完成邮箱确认';
   if (lower.includes('user already registered')) return '注册失败：该邮箱已存在';
-  if (lower.includes('password should be at least')) return '注册失败：密码强度不足，请至少 6 位';
+  // Supabase rejects re-setting the identical password. This is the most common
+  // thing a user hits on a second visit to the password form, so it must not
+  // leak the raw English message.
+  if (lower.includes('different from the old password')) return '新密码不能和当前密码一样，换一个吧';
+  // Shared by signup and by the in-app password form, so no context prefix here.
+  if (lower.includes('password should be at least')) return '密码强度不足，请至少 6 位';
   if (lower.includes('email rate limit exceeded')) return '邮件发送太频繁，请稍后再试';
   if (lower.includes('sms') && lower.includes('rate')) return '短信发送太频繁，请稍后再试';
   if (lower.includes('phone provider') || lower.includes('phone signups')) return '手机号登录暂未在 Supabase 启用，请检查 Phone Auth 配置';
@@ -206,7 +216,13 @@ const getAuthErrorMessage = (error: unknown) => {
   return msg;
 };
 
-const getBestieDisplayName = (userId: string) => `Bestie ${userId.slice(0, 4).toUpperCase()}`;
+// Shows the bestie's self-chosen nickname when she has set one, otherwise falls
+// back to a short slice of her user id. The fallback is NOT a stored code — it is
+// derived at render time, so it changes to the nickname the moment she sets one.
+const getBestieDisplayName = (userId: string, displayNames?: Record<string, string>) => {
+  const nickname = displayNames?.[userId];
+  return nickname ? `Bestie ${nickname}` : `Bestie ${userId.slice(0, 4).toUpperCase()}`;
+};
 
 const normalizeMainlandPhone = (input: string) => {
   const compact = input.trim().replace(/[\s-]/g, '');
@@ -314,6 +330,7 @@ export default function App() {
   const [lastSignupEmail, setLastSignupEmail] = useState('');
   const [cycleSyncError, setCycleSyncError] = useState<string | null>(null);
   const [bestieRelationships, setBestieRelationships] = useState<BestieRelationshipRow[]>([]);
+  const [bestieDisplayNames, setBestieDisplayNames] = useState<Record<string, string>>({});
   const [bestieLoading, setBestieLoading] = useState(false);
   const [bestieMessage, setBestieMessage] = useState<string | null>(null);
   const [bestieResponseAlert, setBestieResponseAlert] = useState<BestieResponseFeedItem | null>(null);
@@ -1370,6 +1387,7 @@ export default function App() {
   const refreshBestieRelationships = async () => {
     if (!isSupabaseConfigured || !supabaseUserId) {
       setBestieRelationships([]);
+      setBestieDisplayNames({});
       return;
     }
 
@@ -1383,6 +1401,14 @@ export default function App() {
       console.warn('[supabase] fetch bestie relationships failed', error);
     } finally {
       setBestieLoading(false);
+    }
+
+    // Nicknames are cosmetic: a failure here must never break the relationship
+    // list, it just falls back to the id-derived name.
+    try {
+      setBestieDisplayNames(await fetchBestieDisplayNames());
+    } catch (error) {
+      console.warn('[supabase] fetch bestie display names failed', error);
     }
   };
 
@@ -2131,7 +2157,7 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-900">
-                    {getBestieDisplayName(bestieResponseAlert.responder_id)} 给你发了一个拥抱
+                    {getBestieDisplayName(bestieResponseAlert.responder_id, bestieDisplayNames)} 给你发了一个拥抱
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
                     {bestieResponseAlert.notification_type === 'period' ? '经期第一天的温柔补给已送达。' : 'PMS 时刻有人在认真接住你。'}
@@ -2605,6 +2631,7 @@ export default function App() {
             authLoading={authLoading}
             authMessage={authMessage}
             bestieRelationships={bestieRelationships}
+            bestieDisplayNames={bestieDisplayNames}
             bestieInviteLink={bestieInviteLink}
             acceptedBestieCount={acceptedBestieCount}
             bestieLoading={bestieLoading}
@@ -3589,6 +3616,7 @@ function BestieRelationshipSection({
   id,
   title,
   relationships,
+  displayNames,
   isExpanded,
   onToggle,
   direction,
@@ -3599,6 +3627,7 @@ function BestieRelationshipSection({
   id: string,
   title: string,
   relationships: BestieRelationshipRow[],
+  displayNames: Record<string, string>,
   isExpanded: boolean,
   onToggle: () => void,
   direction: 'i-care-for' | 'caring-for-me',
@@ -3640,7 +3669,7 @@ function BestieRelationshipSection({
             return (
               <div key={relationship.id} className="flex items-center justify-between gap-3 rounded-xl border border-black/5 bg-white px-3 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId)}</p>
+                  <p className="text-sm font-medium text-gray-900">{getBestieDisplayName(displayUserId, displayNames)}</p>
                   <p className="text-xs text-gray-500 mt-0.5">{relationshipMessage}</p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
@@ -3655,7 +3684,7 @@ function BestieRelationshipSection({
                     onClick={() => onDeleteBestie(relationship.id)}
                     disabled={bestieLoading}
                     className="p-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                    aria-label={`删除 ${getBestieDisplayName(displayUserId)} 的 Bestie 关系`}
+                    aria-label={`删除 ${getBestieDisplayName(displayUserId, displayNames)} 的 Bestie 关系`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -3666,6 +3695,216 @@ function BestieRelationshipSection({
         </div>
       )}
     </div>
+  );
+}
+
+// Self-contained account settings for a logged-in user: nickname + password.
+//
+// Deliberately owns its own state instead of threading more props through
+// SettingsModal. The recovery flow already uses newPassword/authMessage at the
+// App level; reusing those here would make the two flows overwrite each other's
+// input and error text.
+function AccountProfileSection({ userId, onDone }: { userId: string, onDone: () => void }) {
+  const [nickname, setNickname] = useState('');
+  const [savedNickname, setSavedNickname] = useState<string | null>(null);
+  const [nicknameLoading, setNicknameLoading] = useState(true);
+  const [nicknameSaving, setNicknameSaving] = useState(false);
+  const [nicknameMessage, setNicknameMessage] = useState<string | null>(null);
+
+  const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await fetchMyDisplayName(userId);
+        if (cancelled) return;
+        setSavedNickname(current);
+        setNickname(current || '');
+      } catch (error) {
+        if (!cancelled) setNicknameMessage(`昵称读取失败：${getAuthErrorMessage(error)}`);
+      } finally {
+        if (!cancelled) setNicknameLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [userId]);
+
+  const handleSaveNickname = async () => {
+    const trimmed = nickname.trim();
+    if (!trimmed) {
+      setNicknameMessage('请输入昵称');
+      return;
+    }
+    if (trimmed.length > DISPLAY_NAME_MAX_LENGTH) {
+      setNicknameMessage(`昵称最多 ${DISPLAY_NAME_MAX_LENGTH} 个字`);
+      return;
+    }
+
+    setNicknameSaving(true);
+    setNicknameMessage(null);
+    try {
+      const stored = await upsertMyDisplayName(userId, trimmed);
+      setSavedNickname(stored);
+      setNickname(stored);
+      setNicknameMessage('昵称已保存，Bestie 那边会显示这个名字');
+    } catch (error) {
+      setNicknameMessage(`保存失败：${getAuthErrorMessage(error)}`);
+    } finally {
+      setNicknameSaving(false);
+    }
+  };
+
+  const handleSavePassword = async () => {
+    if (password.length < 6) {
+      setPasswordMessage('密码至少 6 位');
+      return;
+    }
+    if (password !== passwordConfirm) {
+      setPasswordMessage('两次输入的密码不一致');
+      return;
+    }
+
+    setPasswordSaving(true);
+    setPasswordMessage(null);
+    try {
+      await updateCurrentUserPassword(password);
+      setPassword('');
+      setPasswordConfirm('');
+      setShowPassword(false);
+      setPasswordSaved(true);
+      setPasswordMessage(null);
+    } catch (error) {
+      setPasswordMessage(`设置失败：${getAuthErrorMessage(error)}`);
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
+        <div>
+          <p className="text-sm font-medium text-gray-900">
+            昵称{savedNickname ? '' : '（还没设置）'}
+          </p>
+          <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+            这个昵称只有你的 Bestie 看得到，用来代替那串字母数字。建议用平时朋友怎么叫你，不用填真实全名。
+          </p>
+        </div>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <input
+            type="text"
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value.slice(0, DISPLAY_NAME_MAX_LENGTH))}
+            placeholder={nicknameLoading ? '读取中…' : `最多 ${DISPLAY_NAME_MAX_LENGTH} 个字`}
+            disabled={nicknameLoading}
+            className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20 disabled:opacity-60"
+          />
+          <button
+            type="button"
+            onClick={handleSaveNickname}
+            disabled={nicknameLoading || nicknameSaving || nickname.trim() === (savedNickname || '')}
+            className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+          >
+            {savedNickname ? '更新' : '保存'}
+          </button>
+        </div>
+        {nicknameMessage && (
+          <p className="text-[11px] text-gray-600 leading-relaxed">{nicknameMessage}</p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
+        {passwordSaved ? (
+          <>
+            <div className="flex items-start gap-2">
+              <div className="w-5 h-5 rounded-full bg-[#87A878] text-white flex items-center justify-center flex-shrink-0 mt-0.5">
+                <Check className="w-3 h-3" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-gray-900">密码已保存</p>
+                <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+                  下次登录可以直接用手机号 + 这个密码，不用等短信了。
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordSaved(false);
+                  setPasswordMessage(null);
+                }}
+                className="text-xs px-3 py-2 rounded-lg bg-white border border-[#87A878]/30 text-[#6d8f60] hover:bg-[#eef4ea] whitespace-nowrap"
+              >
+                重新设置
+              </button>
+              <button
+                type="button"
+                onClick={onDone}
+                className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] whitespace-nowrap"
+              >
+                完成，返回首页
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <p className="text-sm font-medium text-gray-900">设置登录密码</p>
+              <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
+                设置后可以用手机号 + 密码登录，不用每次等短信。密码加密存储，任何人都读不到明文；忘记了就用短信验证码登录，回到这里重设即可。
+              </p>
+            </div>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="新密码（至少 6 位）"
+                className="w-full bg-white border border-gray-200 rounded-lg pl-3 pr-9 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((visible) => !visible)}
+                aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+              >
+                {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                value={passwordConfirm}
+                onChange={(e) => setPasswordConfirm(e.target.value)}
+                placeholder="再输入一次"
+                className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+              />
+              <button
+                type="button"
+                onClick={handleSavePassword}
+                disabled={passwordSaving || !password || !passwordConfirm}
+                className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+              >
+                保存密码
+              </button>
+            </div>
+            {passwordMessage && (
+              <p className="text-[11px] text-gray-600 leading-relaxed">{passwordMessage}</p>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -3689,6 +3928,7 @@ function SettingsModal({
   authLoading,
   authMessage,
   bestieRelationships,
+  bestieDisplayNames,
   bestieInviteLink,
   acceptedBestieCount,
   bestieLoading,
@@ -3734,6 +3974,7 @@ function SettingsModal({
   authLoading: boolean,
   authMessage: string | null,
   bestieRelationships: BestieRelationshipRow[],
+  bestieDisplayNames: Record<string, string>,
   bestieInviteLink: string,
   acceptedBestieCount: number,
   bestieLoading: boolean,
@@ -3778,6 +4019,39 @@ function SettingsModal({
   const [improvementGoals, setImprovementGoals] = useState<string[]>(initialData?.profile?.improvementGoals || []);
   const [pmsEnabled, setPmsEnabled] = useState<boolean>(initialData?.profile?.pmsEnabled ?? false);
   const [step, setStep] = useState<1 | 2>(1);
+
+  // Phone sign-in mode. Kept local so it can never overwrite the password-recovery
+  // flow's shared newPassword / authMessage state. OTP stays the default because
+  // it is the only path that works for a brand-new account.
+  const [phoneAuthMode, setPhoneAuthMode] = useState<'otp' | 'password'>('otp');
+  const [phoneLoginPassword, setPhoneLoginPassword] = useState('');
+  const [showPhoneLoginPassword, setShowPhoneLoginPassword] = useState(false);
+  const [phoneLoginLoading, setPhoneLoginLoading] = useState(false);
+  const [phoneLoginMessage, setPhoneLoginMessage] = useState<string | null>(null);
+
+  const handlePhonePasswordLogin = async () => {
+    const phone = normalizeMainlandPhone(authPhone);
+    if (!phone || !/^\+\d{8,15}$/.test(phone)) {
+      setPhoneLoginMessage('请输入正确手机号，例如 13800138000');
+      return;
+    }
+    if (!phoneLoginPassword) {
+      setPhoneLoginMessage('请输入密码');
+      return;
+    }
+
+    setPhoneLoginLoading(true);
+    setPhoneLoginMessage(null);
+    try {
+      await signInWithPhonePassword(phone, phoneLoginPassword);
+      setPhoneLoginPassword('');
+      setPhoneLoginMessage('登录成功');
+    } catch (error) {
+      setPhoneLoginMessage(getAuthErrorMessage(error));
+    } finally {
+      setPhoneLoginLoading(false);
+    }
+  };
   const [isCaringForExpanded, setIsCaringForExpanded] = useState(true);
   const [isCaringForMeExpanded, setIsCaringForMeExpanded] = useState(true);
 
@@ -3997,19 +4271,46 @@ function SettingsModal({
               </div>
             )}
 
+            {supabaseUserId && !isPasswordRecovery && !supabaseConfigError && (
+              <AccountProfileSection userId={supabaseUserId} onDone={onClose} />
+            )}
+
             {!supabaseUserId && !isPasswordRecovery && !supabaseConfigError && (
               <>
                 <div className="rounded-xl border border-[#87A878]/15 bg-[#f7f9f4] px-3 py-3 space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm font-medium text-gray-900">手机号验证码登录</p>
+                      <p className="text-sm font-medium text-gray-900">手机号登录</p>
                       <p className="mt-1 text-[11px] text-gray-500 leading-relaxed">
-                        内测短信额度有限，请确认号码后再获取验证码。
+                        {phoneAuthMode === 'otp'
+                          ? '内测短信额度有限，请确认号码后再获取验证码。第一次使用请走验证码。'
+                          : '用你在设置里设过的密码登录。没设过就切回验证码。'}
                       </p>
                     </div>
                     <span className="rounded-full bg-white px-2 py-1 text-[10px] text-[#6d8f60] border border-[#87A878]/20 whitespace-nowrap">
                       推荐
                     </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-white/70 p-1 border border-[#87A878]/15">
+                    {(['otp', 'password'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setPhoneAuthMode(mode);
+                          setPhoneLoginMessage(null);
+                        }}
+                        className={cn(
+                          'text-[11px] py-1.5 rounded-md transition-colors',
+                          phoneAuthMode === mode
+                            ? 'bg-[#87A878] text-white'
+                            : 'text-gray-600 hover:bg-[#eef4ea]'
+                        )}
+                      >
+                        {mode === 'otp' ? '短信验证码' : '密码'}
+                      </button>
+                    ))}
                   </div>
 
                   <div className="grid grid-cols-[1fr_auto] gap-2">
@@ -4021,34 +4322,76 @@ function SettingsModal({
                       placeholder="手机号，例如 13800138000"
                       className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
                     />
-                    <button
-                      type="button"
-                      onClick={onSendPhoneOtp}
-                      disabled={authLoading || smsCooldown > 0}
-                      className="text-xs px-3 py-2 rounded-lg bg-white border border-[#87A878]/30 text-[#6d8f60] hover:bg-[#eef4ea] disabled:opacity-60 whitespace-nowrap"
-                    >
-                      {smsCooldown > 0 ? `${smsCooldown}s` : '获取验证码'}
-                    </button>
+                    {phoneAuthMode === 'otp' && (
+                      <button
+                        type="button"
+                        onClick={onSendPhoneOtp}
+                        disabled={authLoading || smsCooldown > 0}
+                        className="text-xs px-3 py-2 rounded-lg bg-white border border-[#87A878]/30 text-[#6d8f60] hover:bg-[#eef4ea] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {smsCooldown > 0 ? `${smsCooldown}s` : '获取验证码'}
+                      </button>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-[1fr_auto] gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={authOtp}
-                      onChange={(e) => onAuthOtpChange(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                      placeholder="输入短信验证码"
-                      className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={onVerifyPhoneOtp}
-                      disabled={authLoading}
-                      className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
-                    >
-                      登录 / 注册
-                    </button>
-                  </div>
+                  {phoneAuthMode === 'otp' ? (
+                    <div className="grid grid-cols-[1fr_auto] gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={authOtp}
+                        onChange={(e) => onAuthOtpChange(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                        placeholder="输入短信验证码"
+                        className="w-full min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={onVerifyPhoneOtp}
+                        disabled={authLoading}
+                        className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        登录 / 注册
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-[1fr_auto] gap-2">
+                        <div className="relative min-w-0">
+                          <input
+                            type={showPhoneLoginPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            value={phoneLoginPassword}
+                            onChange={(e) => setPhoneLoginPassword(e.target.value)}
+                            placeholder="输入密码"
+                            className="w-full min-w-0 bg-white border border-gray-200 rounded-lg pl-3 pr-9 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#87A878]/20"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPhoneLoginPassword((visible) => !visible)}
+                            aria-label={showPhoneLoginPassword ? '隐藏密码' : '显示密码'}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+                          >
+                            {showPhoneLoginPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handlePhonePasswordLogin}
+                          disabled={phoneLoginLoading}
+                          className="text-xs px-3 py-2 rounded-lg bg-[#87A878] text-white hover:bg-[#6d8f60] disabled:opacity-60 whitespace-nowrap"
+                        >
+                          登录
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500 leading-relaxed">
+                        忘记密码？切到「短信验证码」登录，进去后在这里重新设置即可。
+                      </p>
+                    </>
+                  )}
+
+                  {phoneLoginMessage && (
+                    <p className="text-[11px] text-gray-600 leading-relaxed">{phoneLoginMessage}</p>
+                  )}
                 </div>
 
                 <button
@@ -4184,6 +4527,7 @@ function SettingsModal({
                     id="besties-i-care-for"
                     title="我在关心她"
                     relationships={relationshipsICareFor}
+                    displayNames={bestieDisplayNames}
                     isExpanded={isCaringForExpanded}
                     onToggle={() => setIsCaringForExpanded((expanded) => !expanded)}
                     direction="i-care-for"
@@ -4195,6 +4539,7 @@ function SettingsModal({
                     id="besties-caring-for-me"
                     title="她在关心我"
                     relationships={relationshipsCaringForMe}
+                    displayNames={bestieDisplayNames}
                     isExpanded={isCaringForMeExpanded}
                     onToggle={() => setIsCaringForMeExpanded((expanded) => !expanded)}
                     direction="caring-for-me"
