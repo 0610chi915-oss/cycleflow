@@ -7,6 +7,7 @@ import { addDays, daysBetween, getCycleDay, getCurrentPhase, getCycleId, getPred
 import { cn } from './lib/utils';
 import { isAbnormalCycleInterval, shouldTriggerPmsBestie } from './cycle-rules';
 import { restorePeriodMarkState, type PeriodMarkUndoSnapshot } from './period-recording';
+import { resolveOwnedSupplements, type OwnedSupplementRecord } from './supplements';
 import {
   isSupabaseConfigured,
   getSupabaseConfigError,
@@ -618,30 +619,16 @@ export default function App() {
   const fitnessGoal = profile?.fitnessGoal || 'maintain';
   const age = profile?.age;
 
-  // Resolve workout/diet: special condition overrides base phase
+  // Special conditions may modify workouts, but diet remains general phase context.
   const activeWorkout = specialCondition !== 'none'
     ? SPECIAL_CONDITIONS[specialCondition].workoutOverride[currentPhaseKey]
     : currentPhase.workout;
-  const activeDiet = specialCondition !== 'none'
-    ? SPECIAL_CONDITIONS[specialCondition].dietOverride[currentPhaseKey]
-    : currentPhase.diet;
+  const activeDiet = currentPhase.diet;
+  const dietNotice = specialCondition !== 'none'
+    ? SPECIAL_CONDITIONS[specialCondition].dietNotice
+    : null;
 
-  // Dynamic supplement list: user's inventory × current phase × improvement goals
-  const computedSupplements = (() => {
-    const userOwned = profile?.mySupplements || [];
-    const userGoals = profile?.improvementGoals || [];
-    if (userOwned.length === 0) return []; // return empty if no supplements owned
-
-    return Object.entries(SUPPLEMENT_DATABASE)
-      .filter(([key, sup]) => {
-        const owned = userOwned.includes(key);
-        const phaseMatch = sup.phases.includes(currentPhaseKey);
-        const goalMatch = userGoals.length === 0 || userGoals.some(g => sup.improvements.includes(g));
-        const conditionMatch = sup.conditions.includes('all') || sup.conditions.includes(specialCondition);
-        return owned && phaseMatch && goalMatch && conditionMatch;
-      })
-      .map(([key, sup]) => ({ key, name: sup.name, timing: sup.timing }));
-  })();
+  const computedSupplements = resolveOwnedSupplements(profile?.mySupplements ?? []);
 
   // Age-adjusted workout note
   const ageWorkoutNote = (() => {
@@ -653,10 +640,11 @@ export default function App() {
 
   // Fitness goal note for workout module
   const fitnessGoalNote = (() => {
+    const mealTimingNote = '训练后不必卡固定时间。正常在接下来的一餐安排蛋、奶、鱼、肉、豆制品等含蛋白质食物即可；一天整体吃够、分散到各餐，比精确计算训练后多少分钟更重要。';
     if (fitnessGoal === 'lose_fat')
-      return '减脂目标：膳食指南建议蛋白质每天约每公斤体重1.2-1.6g（因总热量和训练量而异），训练前后正常吃饭、别空腹硬练，也别过度节食。';
+      return `减脂目标：${mealTimingNote}也别为了短期体重变化过度节食。`;
     if (fitnessGoal === 'build_muscle')
-      return '增肌目标：膳食指南建议蛋白质每天约每公斤体重1.4-2.0g，碳水吃够才有力气练，吃够、练够、睡够比任何补剂都重要。';
+      return `增肌目标：${mealTimingNote}如果经常进行力量训练，蛋白质需求会受到体重、训练量和日常饮食影响；需要具体克数时，建议请注册营养师评估。`;
     return null;
   })();
 
@@ -1048,7 +1036,7 @@ export default function App() {
         if (trend < 0) {
           setActiveAlert({
             title: '减脂进展',
-            message: '卵泡期代谢较高，是减脂的好时机。膳食指南建议蛋白质每天约每公斤体重1.2-1.6g，训练前后正常吃饭、别空腹硬练。'
+            message: '体重变化更适合看长期趋势。继续保持规律饮食和适合自己的活动节奏，别因为单次波动过度节食。'
           });
         }
       }
@@ -1101,7 +1089,7 @@ export default function App() {
     if (cyclesWithLowMood.size >= 3) {
       setActiveAlert({
         title: '情绪周期洞察',
-        message: '你在连续三个黄体后期易出现经前综合征（PMS）情绪低落，建议减少咖啡因摄入，增加镁元素的补充。'
+        message: '你在连续三个黄体后期记录到情绪低落。可以先留意睡眠、压力和日常饮食；如果反复影响生活，建议咨询医生，不要仅凭这条提示改变补剂使用。'
       });
     }
   };
@@ -2206,7 +2194,7 @@ export default function App() {
             {activeTab === 'today' && (
               <>
             {/* Module A: Cycle Dieting */}
-            <ModuleCard title="精准饮食地图" icon={<Utensils className="w-5 h-5" />} subtitle="Cycle Dieting" index={0}>
+            <ModuleCard title="今天怎么吃" icon={<Utensils className="w-5 h-5" />} subtitle="Daily meals" index={0}>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900">
@@ -2216,9 +2204,9 @@ export default function App() {
               ) : (
                 <>
                   <p className="text-sm leading-relaxed text-gray-700 mb-4">{activeDiet}</p>
-                  {specialCondition !== 'none' && (
-                    <p className="text-xs text-indigo-600 mb-4 bg-indigo-50 rounded-lg px-3 py-2">
-                      {SPECIAL_CONDITIONS[specialCondition].name} 专属建议
+                  {dietNotice && (
+                    <p className="text-xs text-indigo-700 mb-4 bg-indigo-50 rounded-lg px-3 py-2 leading-relaxed">
+                      {dietNotice}
                     </p>
                   )}
                   <MealPlanDisplay phase={currentPhaseKey} />
@@ -2227,15 +2215,18 @@ export default function App() {
             </ModuleCard>
 
             {/* Module B: Supplement Stack */}
-            <ModuleCard title="精准补剂清单" icon={<Pill className="w-5 h-5" />} subtitle="Supplement Stack" index={1}>
+            <ModuleCard title="我的补剂记录" icon={<Pill className="w-5 h-5" />} subtitle="Supplement log" index={1}>
+              <p className="text-xs text-gray-500 mb-4 bg-gray-50 rounded-lg px-3 py-2 leading-relaxed">
+                这里仅记录你已在使用的补剂，不代表 App 建议开始、停用或调整服法。请以产品标签或医生、药师的建议为准。
+              </p>
               {interventionState?.active ? (
                 <div className="p-4 bg-purple-50 rounded-xl border border-purple-100">
                   <p className="text-sm leading-relaxed text-purple-900">
-                    干预记录期间不提供额外补剂推荐。补剂可能与药物或个人健康状况相互影响，请先向医生或药师确认。
+                    干预记录期间不提供日常补剂打卡。补剂可能与药物或个人健康状况相互影响，请先向医生或药师确认。
                   </p>
                 </div>
               ) : computedSupplements.length === 0 ? (
-                <p className="text-sm text-gray-500">在设置中添加你的补剂库，获取个性化清单。</p>
+                <p className="text-sm text-gray-500">在设置中添加你已在使用的补剂，方便记录每日使用情况。</p>
               ) : (
                 <SupplementList
                   supplements={computedSupplements}
@@ -3021,10 +3012,10 @@ function WeightInput({ currentWeight, onSave, phase, fitnessGoal }: { currentWei
       return '黄体期体重波动 1-2kg 是正常的，主要是水分储留，不是脂肪增加。';
     }
     if (fitnessGoal === 'lose_fat' && phase === 'Follicular') {
-      return '卵泡期代谢较高，是减脂的好时机。记得训练前后补充蛋白质。';
+      return '体重变化更适合看长期趋势；保持规律饮食和稳定训练，不需要根据周期阶段额外限制饮食。';
     }
     if (fitnessGoal === 'build_muscle' && (phase === 'Follicular' || phase === 'Ovulatory')) {
-      return '雌激素上升期，肌肉合成效率更高，适合力量训练。';
+      return '增肌进展会受到训练、饮食、睡眠和个体差异共同影响；保持稳定计划，比追逐某个周期阶段更重要。';
     }
     if (phase === 'Menstrual') {
       return '月经期身体在修复，体重可能略有下降，这是正常的。';
@@ -3135,13 +3126,11 @@ function MoodSelector({ currentMood, onSelect }: { currentMood?: string, onSelec
 }
 
 function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
-  supplements: { key: string, name: string, timing: string }[],
+  supplements: OwnedSupplementRecord[],
   supplementLogs: SupplementLog[],
   todayStr: string,
   onToggle: (supplement: string, checked: boolean) => void
 }) {
-  const timingOrder = ['早餐前', '早餐后', '午后', '睡前'];
-  const [selectedTiming, setSelectedTiming] = useState(timingOrder[0]);
   const supplementEmoji: Record<string, string> = {
     '维生素D3': '☀️', '肌酸': '⚡', 'Omega-3': '🐟',
     '铁剂': '🩸', '镁片': '🌙', '钙': '🦴',
@@ -3150,14 +3139,6 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
     '胶原蛋白': '✨', '褪黑素': '😴', '月见草油': '🌸',
   };
 
-  const groupedByTiming = supplements.reduce((acc, sup) => {
-    if (!acc[sup.timing]) acc[sup.timing] = [];
-    acc[sup.timing].push(sup);
-    return acc;
-  }, {} as Record<string, typeof supplements>);
-  const activeTimings = timingOrder.filter(timing => groupedByTiming[timing]?.length);
-  const activeTiming = activeTimings.includes(selectedTiming) ? selectedTiming : activeTimings[0];
-  const activeSupplements = groupedByTiming[activeTiming] || [];
   const completedCount = supplements.filter((sup) =>
     supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked
   ).length;
@@ -3168,7 +3149,7 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
       <div className="bg-white rounded-2xl border border-black/5 shadow-sm p-4">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">Today stack</p>
+            <p className="text-[10px] uppercase tracking-[0.2em] text-[#6d8f60] font-semibold">今日记录</p>
             <p className="text-2xl font-serif text-gray-900 mt-1">{completedCount}/{supplements.length}</p>
           </div>
           <div className="relative w-16 h-16 flex-shrink-0">
@@ -3191,26 +3172,8 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-1 mt-2">
-        {activeTimings.map(timing => (
-          <button
-            key={timing}
-            type="button"
-            onClick={() => setSelectedTiming(timing)}
-            className={cn(
-              'min-h-10 rounded-xl px-2 text-xs font-medium transition-all',
-              activeTiming === timing
-                ? 'bg-white text-[#4a6e3d] shadow-sm'
-                : 'text-gray-500 hover:bg-white/60'
-            )}
-          >
-            {timing}
-          </button>
-        ))}
-      </div>
-
       <div className="mt-2 space-y-2">
-        {activeSupplements.map((sup) => {
+        {supplements.map((sup) => {
           const isChecked = supplementLogs.find(l => l.date === todayStr && l.supplement === sup.name)?.checked || false;
           const emoji = supplementEmoji[sup.name] || '💊';
           return (
@@ -3239,7 +3202,6 @@ function SupplementList({ supplements, supplementLogs, todayStr, onToggle }: {
               </span>
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium text-gray-800">{sup.name}</span>
-                <span className="block text-xs text-gray-400 mt-0.5">{sup.timing}</span>
               </span>
               <span className={cn(
                 'w-7 h-7 rounded-full border flex items-center justify-center flex-shrink-0 transition-colors',
@@ -3501,24 +3463,24 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
     dinner: { items: string[], reason: string },
   }> = {
     Menstrual: {
-      breakfast: { items: ['🥣 红糖姜枣粥', '🥚 水煮蛋', '🫐 蓝莓'], reason: '经期来碗热乎的最舒服；鸡蛋是优质蛋白，蓝莓富含花青素等抗氧化成分，酸甜开胃' },
-      lunch: { items: ['🥩 番茄炖牛腩', '🥬 蒜蓉菠菜', '🍚 糙米饭'], reason: '铁会随经血流失，红肉和菠菜正好富含铁，番茄的维C还能促进铁吸收' },
-      dinner: { items: ['🐟 清蒸鲈鱼', '🥦 西兰花', '🍠 蒸红薯'], reason: '鲈鱼好消化、优质蛋白丰富，鱼类脂肪里还有 Omega-3 优质脂肪酸；红薯甜甜的管饱' },
+      breakfast: { items: ['🥣 红糖姜枣粥', '🥚 水煮蛋', '🫐 蓝莓'], reason: '热粥容易入口；鸡蛋提供蛋白质，蓝莓也能补充水果和膳食纤维' },
+      lunch: { items: ['🥩 番茄炖牛腩', '🥬 蒜蓉菠菜', '🍚 糙米饭'], reason: '牛肉和菠菜都是含铁食物，番茄提供维生素C；如果经量偏多，可以把这类食物纳入日常搭配' },
+      dinner: { items: ['🐟 清蒸鲈鱼', '🥦 西兰花', '🍠 蒸红薯'], reason: '鲈鱼提供蛋白质，红薯是主食，配一份西兰花让这餐更完整' },
     },
     Follicular: {
-      breakfast: { items: ['🥗 牛油果吐司', '🥚 煎蛋', '🍊 鲜橙汁'], reason: '卵泡期精力慢慢回来，早餐可以丰盛些：鸡蛋补优质蛋白，牛油果的不饱和脂肪酸和橙汁的维C都安排上' },
-      lunch: { items: ['🍗 鸡胸肉沙拉', '🥒 黄瓜', '🫘 鹰嘴豆'], reason: '鸡胸肉和鹰嘴豆提供蛋白质与膳食纤维，饱腹感强，下午不容易饿' },
-      dinner: { items: ['🍣 三文鱼刺身', '🥬 凉拌海带', '🍜 荞麦面'], reason: '三文鱼富含 DHA 和 Omega-3 优质脂肪酸，配荞麦面，是一顿轻盈又顶饱的晚餐' },
+      breakfast: { items: ['🥗 牛油果吐司', '🥚 煎蛋', '🍊 鲜橙汁'], reason: '吐司、鸡蛋和水果组合了主食、蛋白质与水果，也可以按食量调整份量' },
+      lunch: { items: ['🍗 鸡胸肉沙拉', '🥒 黄瓜', '🫘 鹰嘴豆'], reason: '鸡胸肉和鹰嘴豆提供蛋白质，黄瓜和其他蔬菜可以增加这餐的食物多样性' },
+      dinner: { items: ['🍣 三文鱼刺身', '🥬 凉拌海带', '🍜 荞麦面'], reason: '三文鱼提供蛋白质和脂肪，荞麦面作为主食，再配一份蔬菜就是一餐' },
     },
     Ovulatory: {
-      breakfast: { items: ['🫐 希腊酸奶碗', '🥜 坚果', '🍓 草莓'], reason: '希腊酸奶蛋白质含量高，坚果含不饱和脂肪酸和维生素E，草莓补维C，是开心又顶饱的一碗' },
-      lunch: { items: ['🐟 香煎三文鱼', '🥑 牛油果', '🥗 混合蔬菜沙拉'], reason: '三文鱼的 Omega-3 优质脂肪酸、牛油果的好脂肪，加一大份蔬菜，蛋白质和纤维都在线' },
-      dinner: { items: ['🍤 蒜蓉虾仁', '🥦 芦笋', '🌽 玉米'], reason: '虾仁是低脂的优质蛋白，还含有锌；配芦笋和玉米，这顿轻巧又齐全' },
+      breakfast: { items: ['🫐 希腊酸奶碗', '🥜 坚果', '🍓 草莓'], reason: '酸奶提供蛋白质，坚果提供脂肪，草莓补充水果；不喝奶也可以换成无糖豆浆' },
+      lunch: { items: ['🐟 香煎三文鱼', '🥑 牛油果', '🥗 混合蔬菜沙拉'], reason: '三文鱼、牛油果和多样蔬菜组成一餐；按饥饿感再搭配米饭、面包或薯类' },
+      dinner: { items: ['🍤 蒜蓉虾仁', '🥦 芦笋', '🌽 玉米'], reason: '虾仁提供蛋白质，玉米可以作为主食的一部分，再配芦笋或其他喜欢的蔬菜' },
     },
     Luteal: {
-      breakfast: { items: ['🥣 燕麦粥', '🍌 香蕉', '🥜 杏仁'], reason: '燕麦是复合碳水，扛饿又让血糖更平稳；香蕉富含钾，配一把杏仁，是顺手的小快乐' },
-      lunch: { items: ['🍠 烤红薯', '🥚 卤蛋', '🥬 炒时蔬'], reason: '红薯这类复合碳水饱腹感强，配上卤蛋的蛋白质和一份时蔬，黄体期不容易饿得心慌' },
-      dinner: { items: ['🐔 香菇鸡汤', '🥕 胡萝卜', '🍚 小米粥'], reason: '一碗热汤晚上喝着舒服；胡萝卜富含β-胡萝卜素，整餐清淡好消化' },
+      breakfast: { items: ['🥣 燕麦粥', '🍌 香蕉', '🥜 杏仁'], reason: '燕麦是全谷物，搭配水果和坚果，适合想吃一顿简单早餐的时候' },
+      lunch: { items: ['🍠 烤红薯', '🥚 卤蛋', '🥬 炒时蔬'], reason: '红薯、鸡蛋和时蔬组合了主食、蛋白质与蔬菜；食欲变化时也可以按饥饿感增减份量' },
+      dinner: { items: ['🐔 香菇鸡汤', '🥕 胡萝卜', '🍚 小米粥'], reason: '鸡肉提供蛋白质，小米粥作为主食，搭配胡萝卜或其他蔬菜，温热也容易入口' },
     },
   };
 
@@ -3566,7 +3528,7 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
           <div className="flex items-center justify-between gap-3 mb-3">
             <p className="text-sm font-semibold text-gray-800">{activeMeal.mark} 今日{activeMeal.label}</p>
             <span className="text-[10px] uppercase tracking-wider text-[#6d8f60] bg-[#87A878]/10 rounded-full px-2 py-1">
-              Phase fit
+              Meal idea
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5 mb-3">
@@ -3579,7 +3541,7 @@ function MealPlanDisplay({ phase }: { phase: PhaseKey }) {
       </AnimatePresence>
 
       <p className="mt-2 px-1 text-[10px] text-gray-400 leading-relaxed">
-        以上是日常饮食参考，不构成医疗建议；身体不适或有特殊健康状况时，请以医生的建议为准。
+        以上是日常饮食参考，不构成医疗或个体化营养建议；身体不适或有特殊健康状况时，请咨询医生或注册营养师。
       </p>
     </div>
   );
